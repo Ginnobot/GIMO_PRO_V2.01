@@ -1,0 +1,400 @@
+{
+    //主要升级内容
+    //目标：结构集中化，去除采集JSON的结构化问题
+    //增加冷冻水系统支路对象
+    //修正变量对象belongto绑定支路对象
+    
+    //20260129
+    //参数变量对象增加元物模型属性标识
+
+    "site_id":"CHW-PLANT-01",
+    "name":"制冷总机房#1",
+    "version":"Mapv2.02.04",
+    "updatetime":"2026-02-24T21:33:14+08:00",
+    "current_scenario":2,
+    //系统对象
+    "systems":[
+        {"id":"Sys_L_CH","type":"ChilledWater_System","name":"低温冷冻水系统"},
+        {"id":"Sys_M_CH","type":"ChilledWater_System","name":"中温冷冻水系统"},
+        //控制变量点表不增加，不新建系统，或是新建系统，id可重复，根据归属对象+id唯一识别
+        //{"id":"Sys_CH","type":"ChilledWater_System","name":"集中冷冻水系统"},
+        {"id":"Sys_CW","type":"CoolingWater_System","name":"冷却水系统"}
+    ],
+
+    //管路对象添加备选方案
+    //"systems":[
+    //    {"id":"Sys_L_CH","tpye":"ChilledWater_System","name":"低温冷冻水系统","line":[{"id":"Sys_L_branch1","name":"松三四"},{"id":"Sys_L_branch2","name":"松五"}]},
+    //    {"id":"Sys_M_CH","tpye":"ChilledWater_System","name":"中温冷冻水系统","line":[{"id":"Sys_M_branch1","name":"松三四"},{"id":"Sys_M_branch2","name":"松五"}]},
+    //    {"id":"Sys_CW","tpye":"CoolingWater_System","name":"冷却水系统"}
+    //],
+
+    //添加管路对象
+    "line":[
+        {"id":"Sys_L_branch1","tpye":"branch","name":"低温松三四"},
+        {"id":"Sys_L_branch2","tpye":"branch","name":"低温松五"},
+        {"id":"Sys_M_branch1","tpye":"branch","name":"中温松三四"},
+        {"id":"Sys_M_branch2","tpye":"branch","name":"中温松五"},
+        //0129添加总管路类型对象
+        {"id":"Sys_L_t_branch","tpye":"t_branch","name":"低温总管路"},
+        {"id":"Sys_M_t_branch","tpye":"t_branch","name":"中温总管路"}
+    ],
+
+    //设备对象
+    "devices":[
+        {"id":"CHLR01","type":"chiller","name":"冻水机组#1"},
+        {"id":"CHLR02","type":"chiller","name":"冻水机组#2"},
+        {"id":"CHLR03","type":"chiller","name":"冻水机组#3"},
+        {"id":"CHLR04","type":"chiller","name":"冻水机组#4"},
+
+        {"id":"CHWP01","type":"frozen_pump","name":"冷冻水泵#1"},
+        {"id":"CHWP02","type":"frozen_pump","name":"冷冻水泵#2"},
+        {"id":"CHWP03","type":"frozen_pump","name":"冷冻水泵#3"},
+        {"id":"CHWP04","type":"frozen_pump","name":"冷冻水泵#4"},
+
+        {"id":"CT01","type":"cooling_tower","name":"冷却水塔#1"},
+        {"id":"CT02","type":"cooling_tower","name":"冷却水塔#2"},
+        {"id":"CT03","type":"cooling_tower","name":"冷却水塔#3"},
+        {"id":"CT04","type":"cooling_tower","name":"冷却水塔#4"},
+        {"id":"CT05","type":"cooling_tower","name":"冷却水塔#5"},
+        {"id":"CT06","type":"cooling_tower","name":"冷却水塔#6"},
+        {"id":"CT07","type":"cooling_tower","name":"冷却水塔#7"},
+        {"id":"CT08","type":"cooling_tower","name":"冷却水塔#8"},
+
+        {"id":"CWP01","type":"cooling_pump","name":"冷却水泵#1"},
+        {"id":"CWP02","type":"cooling_pump","name":"冷却水泵#2"},
+        {"id":"CWP03","type":"cooling_pump","name":"冷却水泵#3"},
+        {"id":"CWP04","type":"cooling_pump","name":"冷却水泵#4"}
+    ],
+    //参数对象
+    //应用平台需要机房-系统-设备-变量；模型需要系统-变量
+    //数据看板solution对应实现展示对接
+    "param":[ 
+        
+        //20251224添加系统模式参数
+        {"id":"Sys_CtrlMode","name":"控制模式","belongto":"CHW-PLANT-01","tagid":"SITE_P_S_MODEL"},
+        {"id":"Sys_Topology","name":"拓扑方案","belongto":"CHW-PLANT-01","tagid":"SITE_P_S_TOPOLOGY"},
+
+        {"id":"Env_DryBulbTemp","name":"干球温度","belongto":"CHW-PLANT-01","tagid":"SITE_P_D_TEMP"},
+        {"id":"Env_RelHumidity","name":"相对湿度","belongto":"CHW-PLANT-01","tagid":"SITE_P_R_HUMIDITY"},
+        {"id":"Env_WetBulbTemp","name":"湿球温度","belongto":"CHW-PLANT-01","tagid":"SITE_P_W_TEMP"},
+        //0129修改归属系统到支路
+        {"id":"Sys_L_CHWS_Temp1","name":"低温冷冻水供水温度#1","belongto":"Sys_L_branch1","tagid":"branch_L_SW_TEMP"},
+        {"id":"Sys_L_CHWR_Temp1","name":"低温冷冻水回水温度#1","belongto":"Sys_L_branch1","tagid":"branch_L_RW_TEMP"},
+
+        {"id":"Sys_L_CHWS_Temp2","name":"低温冷冻水供水温度#2","belongto":"Sys_L_branch2","tagid":"branch_L_SW_TEMP"},
+        {"id":"Sys_L_CHWR_Temp2","name":"低温冷冻水回水温度#2","belongto":"Sys_L_branch2","tagid":"branch_L_RW_TEMP"},
+        
+        //0129修改归属系统到支路
+        {"id":"Sys_L_CHWS_Press","name":"低温冷冻水供水压力","belongto":"Sys_L_t_branch","tagid":"t_branch_L_T_CHWS_PRESS"},
+        {"id":"Sys_L_CHWR_Press","name":"低温冷冻水回水压力","belongto":"Sys_L_t_branch","tagid":"t_branch_L_T_CHWR_PRESS"},
+
+        //20251224添加系统水泵出口压力检测点
+        //0129修改归属系统到支路
+        {"id":"Sys_L_OutletPress","name":"低温冷冻水泵出口压力","belongto":"Sys_L_t_branch","tagid":"t_branch_L_T_CP_PRESS"},
+        {"id":"Sys_M_OutletPress","name":"中温冷冻水泵出口压力","belongto":"Sys_M_t_branch","tagid":"t_branch_L_T_CP_PRESS"},
+
+        //20251224添加低温支路流量点
+        //0129修改归属系统到支路
+        {"id":"Sys_L_CHW_Flow1","name":"低温冷冻水支路#1流量","belongto":"Sys_L_branch1","tagid":"branch_L_FLOAT"},
+        {"id":"Sys_L_CHW_Flow2","name":"低温冷冻水支路#2流量","belongto":"Sys_L_branch2","tagid":"branch_L_FLOAT"},
+
+        {"id":"Equip_L_CH1_RunStatus","name":"低温冻水机组#1启停状态","belongto":"CHLR01","tagid":"chiller_D_RunStatus"},
+        {"id":"Equip_L_CH2_RunStatus","name":"低温冻水机组#2启停状态","belongto":"CHLR02","tagid":"chiller_D_RunStatus"},
+        {"id":"Equip_L_CH1_FaultStatus","name":"低温冻水机组#1故障状态","belongto":"CHLR01","tagid":"chiller_D_FaultStatus"},
+        {"id":"Equip_L_CH2_FaultStatus","name":"低温冻水机组#2故障状态","belongto":"CHLR02","tagid":"chiller_D_FaultStatus"},
+        {"id":"Equip_L_CH1_AvailStatus","name":"低温冻水机组#1可用状态","belongto":"CHLR01","tagid":"chiller_D_AvailStatus"},
+        {"id":"Equip_L_CH2_AvailStatus","name":"低温冻水机组#2可用状态","belongto":"CHLR02","tagid":"chiller_D_AvailStatus"},
+        
+
+        {"id":"Equip_L_CH1_LoadRate","name":"低温冻水机组#1负载率","belongto":"CHLR01","tagid":"chiller_D_LOAD"},
+        {"id":"Equip_L_CH2_LoadRate","name":"低温冻水机组#2负载率","belongto":"CHLR02","tagid":"chiller_D_LOAD"},
+
+        
+
+        {"id":"Res_L_CH1_Power","name":"低温冻水机组#1功率","belongto":"CHLR01","tagid":"chiller_D_POWER"},
+        {"id":"Res_L_CH2_Power","name":"低温冻水机组#2功率","belongto":"CHLR02","tagid":"chiller_D_POWER"},
+        {"id":"Res_L_CHP1_Power","name":"低温冷冻水泵#1功率","belongto":"CHWP01","tagid":"frozen_pump_D_POWER"},
+        {"id":"Res_L_CHP2_Power","name":"低温冷冻水泵#2功率","belongto":"CHWP02","tagid":"frozen_pump_D_POWER"},
+        //0129修改归属系统到支路
+        {"id":"Res_L_CoolingCap1","name":"低温冷冻水系统制冷量#1","belongto":"Sys_L_branch1","tagid":"branch_L_RC"},
+        {"id":"Res_L_CoolingCap2","name":"低温冷冻水系统制冷量#2","belongto":"Sys_L_branch2","tagid":"branch_L_RC"},
+
+        {"id":"Equip_L_CHP1_RunStatus","name":"低温冷冻水泵#1启停状态","belongto":"CHWP01","tagid":"frozen_pump_D_RunStatus"},
+        {"id":"Equip_L_CHP2_RunStatus","name":"低温冷冻水泵#2启停状态","belongto":"CHWP02","tagid":"frozen_pump_D_RunStatus"},
+        {"id":"Equip_L_CHP1_FaultStatus","name":"低温冷冻水泵#1故障状态","belongto":"CHWP01","tagid":"frozen_pump_D_FaultStatus"},
+        {"id":"Equip_L_CHP2_FaultStatus","name":"低温冷冻水泵#2故障状态","belongto":"CHWP02","tagid":"frozen_pump_D_FaultStatus"},
+        {"id":"Equip_L_CHP1_AvailStatus","name":"低温冷冻水泵#1可用状态","belongto":"CHWP01","tagid":"frozen_pump_D_AvailStatus"},
+        {"id":"Equip_L_CHP2_AvailStatus","name":"低温冷冻水泵#2可用状态","belongto":"CHWP02","tagid":"frozen_pump_D_AvailStatus"},
+        
+
+        {"id":"Sys_M_CHWS_Temp1","name":"中温冷冻水供水温度#1","belongto":"Sys_M_branch1","tagid":"branch_L_SW_TEMP"},
+        {"id":"Sys_M_CHWR_Temp1","name":"中温冷冻水回水温度#1","belongto":"Sys_M_branch1","tagid":"branch_L_RW_TEMP"},
+        {"id":"Sys_M_CHWS_Temp2","name":"中温冷冻水供水温度#2","belongto":"Sys_M_branch2","tagid":"branch_L_SW_TEMP"},
+        {"id":"Sys_M_CHWR_Temp2","name":"中温冷冻水回水温度#2","belongto":"Sys_M_branch2","tagid":"branch_L_RW_TEMP"},
+        {"id":"Sys_M_CHWS_Press","name":"中温冷冻水供水压力","belongto":"Sys_M_t_branch","tagid":"t_branch_L_T_CHWS_PRESS"},
+        {"id":"Sys_M_CHWR_Press","name":"中温冷冻水回水压力","belongto":"Sys_M_t_branch","tagid":"t_branch_L_T_CHWR_PRESS"},
+
+        //20251224添加中温支路流量点
+        {"id":"Sys_M_CHW_Flow1","name":"中温冷冻水支路#1流量","belongto":"Sys_M_branch1","tagid":"branch_L_FLOAT"},
+        {"id":"Sys_M_CHW_Flow2","name":"中温冷冻水支路#2流量","belongto":"Sys_M_branch2","tagid":"branch_L_FLOAT"},
+        
+
+        {"id":"Equip_M_CH3_RunStatus","name":"中温冻水机组#3启停状态","belongto":"CHLR03","tagid":"chiller_D_RunStatus"},
+        {"id":"Equip_M_CH4_RunStatus","name":"中温冻水机组#4启停状态","belongto":"CHLR04","tagid":"chiller_D_RunStatus"},
+        {"id":"Equip_M_CH3_FaultStatus","name":"中温冻水机组#3故障状态","belongto":"CHLR03","tagid":"chiller_D_FaultStatus"},
+        {"id":"Equip_M_CH4_FaultStatus","name":"中温冻水机组#4故障状态","belongto":"CHLR04","tagid":"chiller_D_FaultStatus"},
+        {"id":"Equip_M_CH3_AvailStatus","name":"中温冻水机组#3可用状态","belongto":"CHLR03","tagid":"chiller_D_AvailStatus"},
+        {"id":"Equip_M_CH4_AvailStatus","name":"中温冻水机组#4可用状态","belongto":"CHLR04","tagid":"chiller_D_AvailStatus"},
+        {"id":"Equip_M_CH3_LoadRate","name":"中温冻水机组#3负载率","belongto":"CHLR03","tagid":"chiller_D_LOAD"},
+        {"id":"Equip_M_CH4_LoadRate","name":"中温冻水机组#4负载率","belongto":"CHLR04","tagid":"chiller_D_LOAD"},
+        
+        {"id":"Res_M_CH3_Power","name":"中温冻水机组#3功率","belongto":"CHLR03","tagid":"chiller_D_POWER"},
+        {"id":"Res_M_CH4_Power","name":"中温冻水机组#4功率","belongto":"CHLR04","tagid":"chiller_D_POWER"},
+        {"id":"Res_M_CHP3_Power","name":"中温冷冻水泵#3功率","belongto":"CHWP03","tagid":"frozen_pump_D_POWER"},
+        {"id":"Res_M_CHP4_Power","name":"中温冷冻水泵#4功率","belongto":"CHWP04","tagid":"frozen_pump_D_POWER"},
+        {"id":"Res_M_CoolingCap1","name":"中温冷冻水系统制冷量#1","belongto":"Sys_M_branch1","tagid":"branch_L_RC"},
+        {"id":"Res_M_CoolingCap2","name":"中温冷冻水系统制冷量#2","belongto":"Sys_M_branch2","tagid":"branch_L_RC"},
+        {"id":"Equip_M_CHP3_RunStatus","name":"中温冷冻水泵#3启停状态","belongto":"CHWP03","tagid":"frozen_pump_D_RunStatus"},
+        {"id":"Equip_M_CHP4_RunStatus","name":"中温冷冻水泵#4启停状态","belongto":"CHWP04","tagid":"frozen_pump_D_RunStatus"},
+        {"id":"Equip_M_CHP3_FaultStatus","name":"中温冷冻水泵#3故障状态","belongto":"CHWP03","tagid":"frozen_pump_D_FaultStatus"},
+        {"id":"Equip_M_CHP4_FaultStatus","name":"中温冷冻水泵#4故障状态","belongto":"CHWP04","tagid":"frozen_pump_D_FaultStatus"},
+        {"id":"Equip_M_CHP3_AvailStatus","name":"中温冷冻水泵#3可用状态","belongto":"CHWP03","tagid":"frozen_pump_D_AvailStatus"},
+        {"id":"Equip_M_CHP4_AvailStatus","name":"中温冷冻水泵#4可用状态","belongto":"CHWP04","tagid":"frozen_pump_D_AvailStatus"},
+       
+
+        {"id":"Sys_CW_ReturnTemp","name":"冷却水回水温度","belongto":"Sys_CW","tagid":"CoolingWater_System_S_CWR_TEMP"},
+        {"id":"Sys_CW_InletTemp","name":"冷却水出水温度","belongto":"Sys_CW","tagid":"CoolingWater_System_S_CWS_TEMP"},
+        
+        {"id":"Res_CT1_Power","name":"冷却水塔#1功率","belongto":"CT01","tagid":"cooling_tower_D_POWER"},
+        {"id":"Res_CT2_Power","name":"冷却水塔#2功率","belongto":"CT02","tagid":"cooling_tower_D_POWER"},
+        {"id":"Res_CT3_Power","name":"冷却水塔#3功率","belongto":"CT03","tagid":"cooling_tower_D_POWER"},
+        {"id":"Res_CT4_Power","name":"冷却水塔#4功率","belongto":"CT04","tagid":"cooling_tower_D_POWER"},
+        {"id":"Res_CT5_Power","name":"冷却水塔#5功率","belongto":"CT05","tagid":"cooling_tower_D_POWER"},
+        {"id":"Res_CT6_Power","name":"冷却水塔#6功率","belongto":"CT06","tagid":"cooling_tower_D_POWER"},
+        {"id":"Res_CT7_Power","name":"冷却水塔#7功率","belongto":"CT07","tagid":"cooling_tower_D_POWER"},
+        {"id":"Res_CT8_Power","name":"冷却水塔#8功率","belongto":"CT08","tagid":"cooling_tower_D_POWER"},
+        {"id":"Sys_CW_ReturnPress","name":"冷却水回水压力","belongto":"Sys_CW","tagid":"CoolingWater_System_S_CWR_PRESS"},
+        {"id":"Sys_CW_InletPress","name":"冷却水出水压力","belongto":"Sys_CW","tagid":"CoolingWater_System_S_CWS_PRESS"},
+        {"id":"Res_CWP1_Power","name":"冷却水泵#1功率","belongto":"CWP01","tagid":"cooling_pump_D_POWER"},
+        {"id":"Res_CWP2_Power","name":"冷却水泵#2功率","belongto":"CWP02","tagid":"cooling_pump_D_POWER"},
+        {"id":"Res_CWP3_Power","name":"冷却水泵#3功率","belongto":"CWP03","tagid":"cooling_pump_D_POWER"},
+        {"id":"Res_CWP4_Power","name":"冷却水泵#4功率","belongto":"CWP04","tagid":"cooling_pump_D_POWER"},
+
+        {"id":"Equip_CT1_RunStatus","name":"冷却水塔#1启停状态","belongto":"CT01","tagid":"cooling_tower_D_RunStatus"},
+        {"id":"Equip_CT1_FaultStatus","name":"冷却水塔#1故障状态","belongto":"CT01","tagid":"cooling_tower_D_FaultStatus"},
+        {"id":"Equip_CT1_AvailStatus","name":"冷却水塔#1可用状态","belongto":"CT01","tagid":"cooling_tower_D_AvailStatus"},
+        {"id":"Equip_CT2_RunStatus","name":"冷却水塔#2启停状态","belongto":"CT02","tagid":"cooling_tower_D_RunStatus"},
+        {"id":"Equip_CT2_FaultStatus","name":"冷却水塔#2故障状态","belongto":"CT02","tagid":"cooling_tower_D_FaultStatus"},
+        {"id":"Equip_CT2_AvailStatus","name":"冷却水塔#2可用状态","belongto":"CT02","tagid":"cooling_tower_D_AvailStatus"},
+        {"id":"Equip_CT3_RunStatus","name":"冷却水塔#3启停状态","belongto":"CT03","tagid":"cooling_tower_D_RunStatus"},
+        {"id":"Equip_CT3_FaultStatus","name":"冷却水塔#3故障状态","belongto":"CT03","tagid":"cooling_tower_D_FaultStatus"},
+        {"id":"Equip_CT3_AvailStatus","name":"冷却水塔#3可用状态","belongto":"CT03","tagid":"cooling_tower_D_AvailStatus"},
+        {"id":"Equip_CT4_RunStatus","name":"冷却水塔#4启停状态","belongto":"CT04","tagid":"cooling_tower_D_RunStatus"},
+        {"id":"Equip_CT4_FaultStatus","name":"冷却水塔#4故障状态","belongto":"CT04","tagid":"cooling_tower_D_FaultStatus"},
+        {"id":"Equip_CT4_AvailStatus","name":"冷却水塔#4可用状态","belongto":"CT04","tagid":"cooling_tower_D_AvailStatus"},
+        {"id":"Equip_CT5_RunStatus","name":"冷却水塔#5启停状态","belongto":"CT05","tagid":"cooling_tower_D_RunStatus"},
+        {"id":"Equip_CT5_FaultStatus","name":"冷却水塔#5故障状态","belongto":"CT05","tagid":"cooling_tower_D_FaultStatus"},
+        {"id":"Equip_CT5_AvailStatus","name":"冷却水塔#5可用状态","belongto":"CT05","tagid":"cooling_tower_D_AvailStatus"},
+        {"id":"Equip_CT6_RunStatus","name":"冷却水塔#6启停状态","belongto":"CT06","tagid":"cooling_tower_D_RunStatus"},
+        {"id":"Equip_CT6_FaultStatus","name":"冷却水塔#6故障状态","belongto":"CT06","tagid":"cooling_tower_D_FaultStatus"},
+        {"id":"Equip_CT6_AvailStatus","name":"冷却水塔#6可用状态","belongto":"CT06","tagid":"cooling_tower_D_AvailStatus"},
+        {"id":"Equip_CT7_RunStatus","name":"冷却水塔#7启停状态","belongto":"CT07","tagid":"cooling_tower_D_RunStatus"},
+        {"id":"Equip_CT7_FaultStatus","name":"冷却水塔#7故障状态","belongto":"CT07","tagid":"cooling_tower_D_FaultStatus"},
+        {"id":"Equip_CT7_AvailStatus","name":"冷却水塔#7可用状态","belongto":"CT07","tagid":"cooling_tower_D_AvailStatus"},
+        {"id":"Equip_CT8_RunStatus","name":"冷却水塔#8启停状态","belongto":"CT08","tagid":"cooling_tower_D_RunStatus"},
+        {"id":"Equip_CT8_FaultStatus","name":"冷却水塔#8故障状态","belongto":"CT08","tagid":"cooling_tower_D_FaultStatus"},
+        {"id":"Equip_CT8_AvailStatus","name":"冷却水塔#8可用状态","belongto":"CT08","tagid":"cooling_tower_D_AvailStatus"},
+        {"id":"Equip_CWP1_RunStatus","name":"冷却水泵#1启停状态","belongto":"CWP01","tagid":"cooling_tower_D_RunStatus"},
+        {"id":"Equip_CWP1_FaultStatus","name":"冷却水泵#1故障状态","belongto":"CWP01","tagid":"cooling_tower_D_FaultStatus"},
+        {"id":"Equip_CWP1_AvailStatus","name":"冷却水泵#1可用状态","belongto":"CWP01","tagid":"cooling_tower_D_AvailStatus"},
+        {"id":"Equip_CWP2_RunStatus","name":"冷却水泵#2启停状态","belongto":"CWP02","tagid":"cooling_tower_D_RunStatus"},
+        {"id":"Equip_CWP2_FaultStatus","name":"冷却水泵#2故障状态","belongto":"CWP02","tagid":"cooling_tower_D_FaultStatus"},
+        {"id":"Equip_CWP2_AvailStatus","name":"冷却水泵#2可用状态","belongto":"CWP02","tagid":"cooling_tower_D_AvailStatus"},
+        {"id":"Equip_CWP3_RunStatus","name":"冷却水泵#3启停状态","belongto":"CWP03","tagid":"cooling_tower_D_RunStatus"},
+        {"id":"Equip_CWP3_FaultStatus","name":"冷却水泵#3故障状态","belongto":"CWP03","tagid":"cooling_tower_D_FaultStatus"},
+        {"id":"Equip_CWP3_AvailStatus","name":"冷却水泵#3可用状态","belongto":"CWP03","tagid":"cooling_tower_D_AvailStatus"},
+        {"id":"Equip_CWP4_RunStatus","name":"冷却水泵#4启停状态","belongto":"CWP04","tagid":"cooling_tower_D_RunStatus"},
+        {"id":"Equip_CWP4_FaultStatus","name":"冷却水泵#4故障状态","belongto":"CWP04","tagid":"cooling_tower_D_FaultStatus"},
+        {"id":"Equip_CWP4_AvailStatus","name":"冷却水泵#4可用状态","belongto":"CWP04","tagid":"cooling_tower_D_AvailStatus"},
+       
+        {"id":"Equip_L_CHP1_Freq","name":"冷冻水泵#1频率控制","belongto":"CHWP01","tagid":"frozen_pump_D_FREQ"},
+        {"id":"Equip_L_CHP2_Freq","name":"冷冻水泵#2频率控制","belongto":"CHWP02","tagid":"frozen_pump_D_FREQ"},
+        {"id":"Equip_L_CHP3_Freq","name":"冷冻水泵#3频率控制","belongto":"CHWP03","tagid":"frozen_pump_D_FREQ"},
+        {"id":"Equip_L_CHP4_Freq","name":"冷冻水泵#4频率控制","belongto":"CHWP04","tagid":"frozen_pump_D_FREQ"},
+        {"id":"Equip_CWP1_Freq","name":"冷却水泵#1频率控制","belongto":"CWP01","tagid":"cooling_pump_D_FREQ"},
+        {"id":"Equip_CWP2_Freq","name":"冷却水泵#2频率控制","belongto":"CWP02","tagid":"cooling_pump_D_FREQ"},
+        {"id":"Equip_CWP3_Freq","name":"冷却水泵#3频率控制","belongto":"CWP03","tagid":"cooling_pump_D_FREQ"},
+        {"id":"Equip_CWP4_Freq","name":"冷却水泵#4频率控制","belongto":"CWP04","tagid":"cooling_pump_D_FREQ"},
+        {"id":"Equip_CT1_Freq","name":"冷却水塔#1频率控制","belongto":"CT01","tagid":"cooling_tower_D_FREQ"},
+        {"id":"Equip_CT2_Freq","name":"冷却水塔#2频率控制","belongto":"CT02","tagid":"cooling_tower_D_FREQ"},
+        {"id":"Equip_CT3_Freq","name":"冷却水塔#3频率控制","belongto":"CT03","tagid":"cooling_tower_D_FREQ"},
+        {"id":"Equip_CT4_Freq","name":"冷却水塔#4频率控制","belongto":"CT04","tagid":"cooling_tower_D_FREQ"},
+        {"id":"Equip_CT5_Freq","name":"冷却水塔#5频率控制","belongto":"CT05","tagid":"cooling_tower_D_FREQ"},
+        {"id":"Equip_CT6_Freq","name":"冷却水塔#6频率控制","belongto":"CT06","tagid":"cooling_tower_D_FREQ"},
+        {"id":"Equip_CT7_Freq","name":"冷却水塔#7频率控制","belongto":"CT07","tagid":"cooling_tower_D_FREQ"},
+        {"id":"Equip_CT8_Freq","name":"冷却水塔#8频率控制","belongto":"CT08","tagid":"cooling_tower_D_FREQ"},
+
+        {"id":"Equip_CH1_CondInTemp","name":"1#冷水机冷却水进水温度","belongto":"CHLR01","tagid":"chiller_D_CWI_TEMP"},
+        {"id":"Equip_CH1_CondOutTemp","name":"1#冷水机冷却水出水温度","belongto":"CHLR01","tagid":"chiller_D_CWO_TEMP"},
+        {"id":"Equip_CH2_CondInTemp","name":"2#冷水机冷却水进水温度","belongto":"CHLR02","tagid":"chiller_D_CWI_TEMP"},
+        {"id":"Equip_CH2_CondOutTemp","name":"2#冷水机冷却水出水温度","belongto":"CHLR02","tagid":"chiller_D_CWO_TEMP"},
+        {"id":"Equip_CH3_CondInTemp","name":"3#冷水机冷却水进水温度","belongto":"CHLR03","tagid":"chiller_D_CWI_TEMP"},
+        {"id":"Equip_CH3_CondOutTemp","name":"3#冷水机冷却水出水温度","belongto":"CHLR03","tagid":"chiller_D_CWO_TEMP"},
+        {"id":"Equip_CH4_CondInTemp","name":"4#冷水机冷却水进水温度","belongto":"CHLR04","tagid":"chiller_D_CWI_TEMP"},
+        {"id":"Equip_CH4_CondOutTemp","name":"4#冷水机冷却水出水温度","belongto":"CHLR04","tagid":"chiller_D_CWO_TEMP"},
+
+        //20251224添加#1#2主机小温差
+        {"id":"Equip_CH1_Approach","name":"1#冷水机组小温差（海尔）","belongto":"CHLR01","tagid":"chiller_D_CWD_TEMP"},
+        {"id":"Equip_CH2_Approach","name":"2#冷水机组小温差（海尔）","belongto":"CHLR02","tagid":"chiller_D_CWD_TEMP"},
+
+        {"id":"Equip_CH3_Approach","name":"3#冷水机组小温差（日立）","belongto":"CHLR03","tagid":"chiller_D_CWD_TEMP"},
+        {"id":"Equip_CH4_Approach","name":"4#冷水机组小温差（日立）","belongto":"CHLR04","tagid":"chiller_D_CWD_TEMP"},
+
+        {"id":"Equip_CH1_ChillInTemp","name":"1#冷水机冷冻水进水温度","belongto":"CHLR01","tagid":"chiller_D_CHI_TEMP"},
+        {"id":"Equip_CH1_ChillOutTemp","name":"1#冷水机冷冻水出水温度","belongto":"CHLR01","tagid":"chiller_D_CHO_TEMP"},
+        {"id":"Equip_CH2_ChillInTemp","name":"2#冷水机冷冻水进水温度","belongto":"CHLR02","tagid":"chiller_D_CHI_TEMP"},
+        {"id":"Equip_CH2_ChillOutTemp","name":"2#冷水机冷冻水出水温度","belongto":"CHLR02","tagid":"chiller_D_CHO_TEMP"},
+        {"id":"Equip_CH3_ChillInTemp","name":"3#冷水机冷冻水进水温度","belongto":"CHLR03","tagid":"chiller_D_CHI_TEMP"},
+        {"id":"Equip_CH3_ChillOutTemp","name":"3#冷水机冷冻水出水温度","belongto":"CHLR03","tagid":"chiller_D_CHO_TEMP"},
+        {"id":"Equip_CH4_ChillInTemp","name":"4#冷水机冷冻水进水温度","belongto":"CHLR04","tagid":"chiller_D_CHI_TEMP"},
+        {"id":"Equip_CH4_ChillOutTemp","name":"4#冷水机冷冻水出水温度","belongto":"CHLR04","tagid":"chiller_D_CHO_TEMP"},
+
+        //实际执行控制参数点位
+        {"id":"Ctrl_L_CHP_PressDiffSet","name":"低温冷冻水泵压差设定值","actionid":"Sys_L_CH_Ctrl_CHP_PressDiff_AI_Set","belongto":"Sys_L_CH","tagid":"ChilledWater_System_S_CP_PRESS_SET"},
+        {"id":"Ctrl_M_CHP_PressDiffSet","name":"中温冷冻水泵压差设定值","actionid":"Sys_M_CH_Ctrl_CHP_PressDiff_AI_Set","belongto":"Sys_M_CH","tagid":"ChilledWater_System_S_CP_PRESS_SET"},
+        {"id":"Ctrl_CH1_OutletTempSet","name":"冷水机组#1出水温度设定值","actionid":"CHLR01_Ctrl_OutletTemp_AI_Set","belongto":"CHLR01","tagid":"chiller_D_OWTEMP_SET"},
+        {"id":"Ctrl_CH2_OutletTempSet","name":"冷水机组#2出水温度设定值","actionid":"CHLR02_Ctrl_OutletTemp_AI_Set","belongto":"CHLR02","tagid":"chiller_D_OWTEMP_SET"},
+        {"id":"Ctrl_CH3_OutletTempSet","name":"冷水机组#3出水温度设定值","actionid":"CHLR03_Ctrl_OutletTemp_AI_Set","belongto":"CHLR03","tagid":"chiller_D_OWTEMP_SET"},
+        {"id":"Ctrl_CH4_OutletTempSet","name":"冷水机组#4出水温度设定值","actionid":"CHLR04_Ctrl_OutletTemp_AI_Set","belongto":"CHLR04","tagid":"chiller_D_OWTEMP_SET"},
+        {"id":"Ctrl_CW_ReturnTempSet","name":"冷却水回水温度设定值","actionid":"Sys_CW_Ctrl_CW_ReturnTemp_AI_Set","belongto":"Sys_CW","tagid":"CoolingWater_System_S_CWR_TEMP_SET"},
+        {"id":"Ctrl_CW_DeltaTSet","name":"冷却水温差设定值","actionid":"Sys_CW_Ctrl_CW_DeltaTSet_AI_Set","belongto":"Sys_CW","tagid":"CoolingWater_System_S_TCW_SET"},
+        //20251224添加主机优先级设定值
+        {"id":"CHLR01_Equip_RunStatus_Level_Set","name":"冷水机水机组#1优先级设定值","aiid":"CHLR01_Equip_RunStatus_Level_AI_Set","belongto":"CHLR01","tagid":"chiller_D_Run_PRI_SET"},
+        {"id":"CHLR02_Equip_RunStatus_Level_Set","name":"冷水机水机组#2优先级设定值","aiid":"CHLR02_Equip_RunStatus_Level_AI_Set","belongto":"CHLR02","tagid":"chiller_D_Run_PRI_SET"},
+        {"id":"CHLR03_Equip_RunStatus_Level_Set","name":"冷水机水机组#3优先级设定值","aiid":"CHLR03_Equip_RunStatus_Level_AI_Set","belongto":"CHLR03","tagid":"chiller_D_Run_PRI_SET"},
+        {"id":"CHLR04_Equip_RunStatus_Level_Set","name":"冷水机水机组#4优先级设定值","aiid":"CHLR04_Equip_RunStatus_Level_AI_Set","belongto":"CHLR04","tagid":"chiller_D_Run_PRI_SET"},
+
+        //增加集中冷冻水系统作为合并中温和低温的系统定义
+        //0206注释掉，需讨论是否新建系统实例
+        //{"id":"Ctrl_CHP_PressDiffSet","name":"集中冷冻水泵压差设定值","aiid":"Sys_CH_Ctrl_CHP_PressDiff_AI_Set","belongto":"Sys_CH","tagid":"ChilledWater_System_S_CP_PRESS_AI_SET"},
+        //{"id":"Ctrl_CH1_OutletTempSet","name":"冷水机组#1出水温度设定值","aiid":"CHLR01_Ctrl_OutletTemp_AI_Set","belongto":"CHLR01","tagid":"ChilledWater_System_S_OWTEMP_AI_SET"},
+        //{"id":"Ctrl_CH2_OutletTempSet","name":"冷水机组#2出水温度设定值","aiid":"CHLR02_Ctrl_OutletTemp_AI_Set","belongto":"CHLR02","tagid":"ChilledWater_System_S_OWTEMP_AI_SET"},
+        //{"id":"Ctrl_CH3_OutletTempSet","name":"冷水机组#3出水温度设定值","aiid":"CHLR03_Ctrl_OutletTemp_AI_Set","belongto":"CHLR03","tagid":"ChilledWater_System_S_OWTEMP_AI_SET"},
+        //{"id":"Ctrl_CH4_OutletTempSet","name":"冷水机组#4出水温度设定值","aiid":"CHLR04_Ctrl_OutletTemp_AI_Set","belongto":"CHLR04","tagid":"ChilledWater_System_S_OWTEMP_AI_SET"},
+        //{"id":"Ctrl_CW_ReturnTempSet","name":"冷却水回水温度设定值","aiid":"Sys_CW_Ctrl_CW_ReturnTemp_AI_Set","belongto":"Sys_CW","tagid":"CoolingWater_System_S_CWR_TEMP_AI_SET"},
+        //{"id":"Ctrl_CW_DeltaTSet","name":"冷却水温差设定值","aiid":"Sys_CW_Ctrl_CW_DeltaTSet_AI_Set","belongto":"Sys_CW","tagid":"CoolingWater_System_S_TCW_AI_SET"},
+        //{"id":"CHP_ONSTART_QUANTITY","name":"低温主机推荐开启数量","belongto":"Sys_CH","tagid":"S_ONSTART_NUM_AI_SET"},
+
+        //20251224添加电表数据
+        {"id":"Sys_CH1_Elec_Data","name":"冷水机组#1电表电量","belongto":"CHW-PLANT-01","tagid":"SITE_P_ELEC"},
+        {"id":"Sys_CH2_Elec_Data","name":"冷水机组#2电表电量","belongto":"CHW-PLANT-01","tagid":"SITE_P_ELEC"},
+        {"id":"Sys_CH3_Elec_Data","name":"冷水机组#3电表电量","belongto":"CHW-PLANT-01","tagid":"SITE_P_ELEC"},
+        {"id":"Sys_CH4_Elec_Data","name":"冷水机组#4电表电量","belongto":"CHW-PLANT-01","tagid":"SITE_P_ELEC"},
+        {"id":"Sys_OTHER1_Elec_Data","name":"#1～4冷却水塔+4个冷冻泵电表","belongto":"CHW-PLANT-01","tagid":"SITE_P_ELEC"},
+        {"id":"Sys_OTHER2_Elec_Data","name":"#5～8冷却水塔+4个冷却泵电表","belongto":"CHW-PLANT-01","tagid":"SITE_P_ELEC"},
+        
+        //2025224添加读写分离的AI写入变量
+        {"id":"CHLR01_Ctrl_OutletTemp_AI_Set","name":"冻水机组#1出水温度设定值","belongto":"CHLR01","tagid":"chiller_D_OWTEMP_AI_SET"},
+        {"id":"CHLR02_Ctrl_OutletTemp_AI_Set","name":"冻水机组#2出水温度设定值","belongto":"CHLR02","tagid":"chiller_D_OWTEMP_AI_SET"},
+        {"id":"CHLR03_Ctrl_OutletTemp_AI_Set","name":"冻水机组#3出水温度设定值","belongto":"CHLR03","tagid":"chiller_D_OWTEMP_AI_SET"},
+        {"id":"CHLR04_Ctrl_OutletTemp_AI_Set","name":"冻水机组#4出水温度设定值","belongto":"CHLR04","tagid":"chiller_D_OWTEMP_AI_SET"},
+        {"id":"Sys_L_CH_Ctrl_CHP_PressDiff_AI_Set","name":"低温冷冻水泵压差设定值","belongto":"Sys_L_CH","tagid":"ChilledWater_System_S_CP_PRESS_AI_SET"},
+        {"id":"Sys_M_CH_Ctrl_CHP_PressDiff_AI_Set","name":"中温冷冻水泵压差设定值","belongto":"Sys_M_CH","tagid":"ChilledWater_System_S_CP_PRESS_AI_SET"},
+        {"id":"Sys_CW_Ctrl_CW_ReturnTemp_AI_Set","name":"冷却水回水温度设定值","belongto":"Sys_CW","tagid":"CoolingWater_System_S_CWR_TEMP_AI_SET"},
+        {"id":"Sys_CW_Ctrl_CW_DeltaTSet_AI_Set","name":"冷却水温差设定值","belongto":"Sys_CW","tagid":"CoolingWater_System_S_TCW_AI_SET"},
+        {"id":"CHLR01_Equip_RunStatus_Level_AI_Set","name":"1#冷水机优先级_AI","belongto":"CHLR01","tagid":"chiller_D_Run_PRI_AI_SET"},
+        {"id":"CHLR02_Equip_RunStatus_Level_AI_Set","name":"2#冷水机优先级_AI","belongto":"CHLR02","tagid":"chiller_D_Run_PRI_AI_SET"},
+        {"id":"CHLR03_Equip_RunStatus_Level_AI_Set","name":"3#冷水机优先级_AI","belongto":"CHLR03","tagid":"chiller_D_Run_PRI_AI_SET"},
+        {"id":"CHLR04_Equip_RunStatus_Level_AI_Set","name":"4#冷水机优先级_AI","belongto":"CHLR04","tagid":"chiller_D_Run_PRI_AI_SET"},
+        //20251224添加---------------------------------------------------------推荐系统对应主机启动数量
+        {"id":"CHP_L_ONSTART_QUANTITY","name":"低温主机推荐开启数量","belongto":"Sys_L_CH","tagid":""},
+        {"id":"CHP_M_ONSTART_QUANTITY","name":"中温主机推荐开启数量","belongto":"Sys_M_CH","tagid":""},
+        
+        //20251224添加---------------------------------------------------------计算参数：冷却水温差、支路冷冻水温差
+        //0129修改归属系统到支路
+        {"id":"Sys_L_CHW_TempDiff1","name":"低温支路#1冷冻水温差","belongto":"Sys_L_branch1","tagid":"branch_L_D_TEMP"},
+        {"id":"Sys_L_CHW_TempDiff2","name":"低温支路#2冷冻水温差","belongto":"Sys_L_branch2","tagid":"branch_L_D_TEMP"},
+        {"id":"Sys_M_CHW_TempDiff1","name":"中温支路#1冷冻水温差","belongto":"Sys_M_branch1","tagid":"branch_L_D_TEMP"},
+        {"id":"Sys_M_CHW_TempDiff2","name":"中温支路#2冷冻水温差","belongto":"Sys_M_branch2","tagid":"branch_L_D_TEMP"},
+        {"id":"Sys_CW_TempDiff","name":"冷却水温差","belongto":"Sys_CW","tagid":"CoolingWater_System_S_CW_D_TEMP"},
+        {"id":"Sys_CW_AT","name":"冷却水逼近度","belongto":"Sys_CW","tagid":"CoolingWater_System_S_CW_AT"}
+    
+    ],
+    //设备归属系统关系动态拓扑库
+    "scenarios":[               
+        {
+            "id":0,
+            "system_devices":[
+                {
+                    "system_id":"Sys_L_CH",
+                    "devices":["CHLR01","CHLR02","CHWP03","CHWP04"]
+                },
+                {
+                    "system_id":"Sys_M_CH",
+                    "devices":["CHLR03","CHLR04","CHWP01","CHWP02"]
+                },
+                {
+                    "system_id":"Sys_CW",
+                    "devices":["CT01","CT02","CT03","CT04","CT05","CT06","CT07","CT08","CWP01","CWP02","CWP03","CWP04"]
+                }
+            ],
+            "system_lines":[
+                {
+                    "system_id":"Sys_L_CH",
+                    "lines":["Sys_L_t_branch","Sys_L_branch1","Sys_L_branch2"]
+                },
+                {
+                    "system_id":"Sys_M_CH",
+                    "lines":["Sys_M_t_branch","Sys_M_branch1","Sys_M_branch2"]
+                }
+            ]
+        },
+        {
+            "id":1,
+            "system_devices":[
+                {
+                    "system_id":"Sys_L_CH",
+                    "devices":["CHLR01","CHWP03","CHWP04"]
+                },
+                {
+                    "system_id":"Sys_M_CH",
+                    "devices":["CHLR02","CHLR03","CHLR04","CHWP01","CHWP02"]
+                },
+                {
+                    "system_id":"Sys_CW",
+                    "devices":["CT01","CT02","CT03","CT04","CT05","CT06","CT07","CT08","CWP01","CWP02","CWP03","CWP04"]
+                }
+            ],
+            "system_lines":[
+                {
+                    "system_id":"Sys_L_CH",
+                    "lines":["Sys_L_t_branch","Sys_L_branch1","Sys_L_branch2"]
+                },
+                {
+                    "system_id":"Sys_M_CH",
+                    "lines":["Sys_M_t_branch","Sys_M_branch1","Sys_M_branch2"]
+                }
+            ]
+        },
+        {
+            "id":2,
+            "system_devices":[
+                {
+                    "system_id":"Sys_CH",
+                    "devices":["CHLR01","CHWP03","CHWP04","CHLR02","CHLR03","CHLR04","CHWP01","CHWP02"]
+                },
+                {
+                    "system_id":"Sys_CW",
+                    "devices":["CT01","CT02","CT03","CT04","CT05","CT06","CT07","CT08","CWP01","CWP02","CWP03","CWP04"]
+                }
+            ],
+            "system_lines":[
+                {
+                    "system_id":"Sys_CH",
+                    "lines":["Sys_L_t_branch","Sys_L_branch1","Sys_L_branch2","Sys_M_t_branch","Sys_M_branch1","Sys_M_branch2"]
+                }
+            ]
+        }
+    ]
+    
+}
