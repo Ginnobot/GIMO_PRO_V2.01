@@ -392,6 +392,156 @@ class PerformanceInferenceService:
         
         return ranges
     
+    def _pick_field(self, row: Dict, keys: list) -> Optional[float]:
+        """从行中选取第一个存在的字段值"""
+        for k in keys:
+            if k in row and row[k] is not None:
+                try:
+                    return float(row[k])
+                except (ValueError, TypeError):
+                    pass
+        return None
+    
+    def _compute_performance_surfaces(
+        self,
+        preprocessed: List[Dict[str, Any]],
+        n_bins: int = 8,
+    ) -> Dict[str, Any]:
+        """
+        工况 = 冷负荷 + 干球 + 湿球 + 相对湿度（外部条件）
+        控制变量影响COP
+        3D: X=冷负荷(外) Y=控制变量 Z=COP
+        仅使用冷负荷>0的数据，负荷率不使用
+        """
+        # 冷负荷字段（外部条件，必须>0）
+        LOAD_KEYS = ["Sys_CoolingLoad", "Sys_CoolingCap"]
+        # 工况环境字段：干球、湿球、相对湿度
+        ENV_KEYS = ["Env_DryBulbTemp", "Env_WetBulbTemp", "Env_RelHumidity"]
+        # 控制变量: (候选字段列表, 名称, 单位)
+        CONTROL_VARS = [
+            (["Ctrl_L_CHP_PressDiffSet", "Ctrl_M_CHP_PressDiffSet", "Setpt_L_CHP_DeltaP", "Setpt_M_CHP_DeltaP"], "冷冻水压差", "bar"),
+            (["Setpt_L_CH1_LWT", "Setpt_L_CH2_LWT", "Ctrl_CH1_OutletTempSet", "Ctrl_CH2_OutletTempSet", "CHW_OutletTemp", "CHW_InletTemp"], "主机出水温度", "°C"),
+            (["Sys_CW_TempDiff", "Ctrl_CW_DeltaTSet", "Setpt_CT_Approach"], "冷却水温差", "°C"),
+            (["Sys_CW_InletTemp", "Setpt_CW_EWT"], "冷却水塔出水温度", "°C"),
+        ]
+        
+        sample = preprocessed[0] if preprocessed else {}
+        load_key = next((k for k in LOAD_KEYS if k in sample), None)
+        if not load_key:
+            load_key = "Sys_CoolingLoad"
+        
+        # 仅保留 system_cop>0 且 冷负荷>0 的数据
+        rows = []
+        for r in preprocessed:
+            cop = r.get("system_cop", 0) or 0
+            load = self._pick_field(r, LOAD_KEYS)
+            if cop > 0 and load is not None and load > 0:
+                rows.append(r)
+        
+        if len(rows) < 10:
+            return {"surfaces": [], "high_efficiency_intervals": []}
+        
+        load_vals = [float(self._pick_field(r, LOAD_KEYS) or 0) for r in rows]
+        # 工况：干球、湿球、相对湿度
+        dry_vals = [float(self._pick_field(r, ["Env_DryBulbTemp"]) or 0) for r in rows]
+        wet_vals = [float(self._pick_field(r, ["Env_WetBulbTemp"]) or 0) for r in rows]
+        hum_vals = [float(self._pick_field(r, ["Env_RelHumidity"]) or 0) for r in rows]
+        
+        surfaces = []
+        high_efficiency_intervals = []
+        
+        for ctrl_keys, ctrl_label, unit in CONTROL_VARS:
+            ctrl_vals = []
+            for r in rows:
+                v = self._pick_field(r, ctrl_keys)
+                ctrl_vals.append(v if v is not None else 0)
+            
+            # 冷负荷>0 已保证，控制变量可有值
+            valid = [(l, c, p, d, w, h) for l, c, p, d, w, h in zip(
+                load_vals, ctrl_vals, [float(r.get("system_cop", 0) or 0) for r in rows],
+                dry_vals, wet_vals, hum_vals
+            ) if l > 0]
+            if len(valid) < 10:
+                continue
+            
+            loads = [v[0] for v in valid]
+            ctrls = [v[1] for v in valid]
+            cops = [v[2] for v in valid]
+            load_min, load_max = min(loads), max(loads) or 1
+            ctrl_min, ctrl_max = min(ctrls), max(ctrls) or 1
+            if load_max <= load_min:
+                load_max = load_min + 1
+            if ctrl_max <= ctrl_min:
+                ctrl_max = ctrl_min + 1
+            
+            bins_x = [load_min + (load_max - load_min) * i / n_bins for i in range(n_bins + 1)]
+            bins_y = [ctrl_min + (ctrl_max - ctrl_min) * i / n_bins for i in range(n_bins + 1)]
+            heatmap = [[0.0] * n_bins for _ in range(n_bins)]
+            counts = [[0] * n_bins for _ in range(n_bins)]
+            
+            for v in valid:
+                l, c, cop = v[0], v[1], v[2]
+                ix = min(int((l - load_min) / (load_max - load_min) * n_bins) if load_max > load_min else 0, n_bins - 1)
+                iy = min(int((c - ctrl_min) / (ctrl_max - ctrl_min) * n_bins) if ctrl_max > ctrl_min else 0, n_bins - 1)
+                ix, iy = max(0, ix), max(0, iy)
+                heatmap[iy][ix] += cop
+                counts[iy][ix] += 1
+            
+            for iy in range(n_bins):
+                for ix in range(n_bins):
+                    heatmap[iy][ix] = round(heatmap[iy][ix] / counts[iy][ix], 3) if counts[iy][ix] > 0 else None
+            
+            scatter3d = [
+                [round(l, 2), round(c, 2), round(p, 3)]
+                for l, c, p, d, w, h in list(valid)[:500]
+            ]
+            scatter3d_env = [
+                {"dry": round(d, 1), "wet": round(w, 1), "hum": round(h, 1)}
+                for l, c, p, d, w, h in list(valid)[:500]
+            ]
+            
+            # 高能效区间：按控制变量分箱，找COP最高的区间
+            n_ctrl_bins = 10
+            ctrl_bins = [ctrl_min + (ctrl_max - ctrl_min) * i / n_ctrl_bins for i in range(n_ctrl_bins + 1)]
+            bin_cop_sum = [0.0] * n_ctrl_bins
+            bin_count = [0] * n_ctrl_bins
+            for v in valid:
+                l, c, cop = v[0], v[1], v[2]
+                ib = min(int((c - ctrl_min) / (ctrl_max - ctrl_min) * n_ctrl_bins) if ctrl_max > ctrl_min else 0, n_ctrl_bins - 1)
+                ib = max(0, ib)
+                bin_cop_sum[ib] += cop
+                bin_count[ib] += 1
+            bin_avg = [bin_cop_sum[i] / bin_count[i] if bin_count[i] > 0 else 0 for i in range(n_ctrl_bins)]
+            best_idx = max(range(n_ctrl_bins), key=lambda i: bin_avg[i]) if bin_avg else 0
+            best_range = [round(ctrl_bins[best_idx], 2), round(ctrl_bins[best_idx + 1], 2)]
+            best_cop = round(bin_avg[best_idx], 3) if bin_count[best_idx] > 0 else 0
+            
+            high_efficiency_intervals.append({
+                "control_var": ctrl_label,
+                "unit": unit,
+                "high_efficiency_range": best_range,
+                "avg_cop_in_range": best_cop,
+                "sample_count": bin_count[best_idx],
+            })
+            
+            surfaces.append({
+                "chiller_name": "系统",
+                "x_axis": "冷负荷(外部条件)",
+                "condition_note": "工况: 干球+湿球+相对湿度",
+                "y_axis": ctrl_label + "(" + unit + ")",
+                "z_label": "COP",
+                "heatmap_data": heatmap,
+                "x_labels": [f"{bins_x[i]:.0f}~{bins_x[i+1]:.0f}" for i in range(n_bins)],
+                "y_labels": [f"{bins_y[i]:.1f}~{bins_y[i+1]:.1f}" for i in range(n_bins)],
+                "scatter3d": scatter3d,
+                "scatter3d_env": scatter3d_env,
+                "load_range": [load_min, load_max],
+                "y_range": [ctrl_min, ctrl_max],
+                "high_efficiency_range": best_range,
+            })
+        
+        return {"surfaces": surfaces, "high_efficiency_intervals": high_efficiency_intervals}
+    
     def run_full_pipeline(
         self,
         data: List[Dict[str, Any]],
@@ -432,12 +582,15 @@ class PerformanceInferenceService:
         cop_series = [r.predicted_cop for r in results]
         is_high = [1 if r.is_high_efficiency else 0 for r in results]
         
+        performance_surfaces = self._compute_performance_surfaces(preprocessed)
+        
         chart_data = {
             "timestamps": timestamps,
             "cop_series": cop_series,
             "is_high_efficiency": is_high,
             "actual_cop": [r.actual_cop or 0 for r in results],
             "high_efficiency_ranges": high_ranges,
+            **performance_surfaces,
         }
         
         report = InferenceReport(

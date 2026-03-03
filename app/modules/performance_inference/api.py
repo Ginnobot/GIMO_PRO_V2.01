@@ -139,6 +139,7 @@ def _get_inference_html() -> str:
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>设备性能推理 - 数据驱动+增量学习</title>
     <script src="https://cdn.jsdelivr.net/npm/echarts@5.4.3/dist/echarts.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/echarts-gl@2.0.9/dist/echarts-gl.min.js"></script>
     <style>
         * { margin: 0; padding: 0; box-sizing: border-box; }
         body {
@@ -253,8 +254,10 @@ def _get_inference_html() -> str:
         }
         .range-item .time { font-weight: 600; color: #1b5e20; }
         .range-item .cop { font-size: 13px; color: #555; margin-top: 4px; }
-        .chart-wrapper { width: 100%; min-width: 600px; }
+        .chart-wrapper { width: 100%; min-width: 400px; }
         #inferenceChart { width: 100%; height: 450px; min-height: 400px; }
+        .surface-charts { grid-template-columns: 1fr; }
+        @media (min-width: 1000px) { .surface-charts { grid-template-columns: 1fr 1fr; } }
         .converted-list {
             max-height: 280px;
             overflow-y: auto;
@@ -381,6 +384,29 @@ def _get_inference_html() -> str:
             <div class="card">
                 <h2>模型信息</h2>
                 <div id="modelInfo" style="font-size:14px;color:#555;"></div>
+            </div>
+
+            <div class="card">
+                <h2>工况(冷负荷+干球+湿球+湿度)·控制变量·COP 多维关系</h2>
+                <p style="font-size:13px;color:#666;margin-bottom:15px;">工况由冷负荷、干球温度、湿球温度、相对湿度区分，仅使用冷负荷&gt;0的数据；展示控制变量对COP的影响及高能效区间</p>
+                <div style="margin-bottom:15px;">
+                    <label style="font-size:13px;margin-right:8px;">选择控制变量:</label>
+                    <select id="surfaceSelect" onchange="renderSelectedSurface()" style="padding:6px 12px;border:1px solid #ddd;border-radius:4px;font-size:13px;min-width:220px;"></select>
+                </div>
+                <div class="surface-charts" style="display:grid;grid-template-columns:1fr 1fr;gap:20px;">
+                    <div>
+                        <h4 style="font-size:14px;color:#333;margin-bottom:8px;">热力图 (负荷 vs 控制变量 → COP)</h4>
+                        <div id="surfaceHeatmap" class="chart-wrapper" style="height:400px;"></div>
+                    </div>
+                    <div>
+                        <h4 style="font-size:14px;color:#333;margin-bottom:8px;">3D 散点 (X=负荷 Y=控制变量 Z=COP)</h4>
+                        <div id="surfaceScatter3d" class="chart-wrapper" style="height:400px;"></div>
+                    </div>
+                </div>
+                <div id="ctrlHighEffIntervals" style="margin-top:20px;padding:15px;background:#e8f5e9;border-radius:8px;border-left:4px solid #2e7d32;">
+                    <h4 style="font-size:14px;color:#1b5e20;margin-bottom:10px;">控制变量高能效区间</h4>
+                    <div id="ctrlHighEffList"></div>
+                </div>
             </div>
 
             <div class="card">
@@ -560,6 +586,80 @@ def _get_inference_html() -> str:
             chart.resize();
             setTimeout(() => chart.resize(), 100);
             window.addEventListener('resize', () => chart.resize());
+
+            const surfaces = data.chart_data?.surfaces || [];
+            const sel = document.getElementById('surfaceSelect');
+            sel.innerHTML = surfaces.length ? surfaces.map((s, i) => 
+                '<option value="' + i + '">' + s.chiller_name + ' | ' + s.x_axis + ' vs ' + s.y_axis + ' → COP</option>'
+            ).join('') : '<option value="">暂无机组性能曲面数据</option>';
+            window._surfacesData = surfaces;
+            const intervals = data.chart_data?.high_efficiency_intervals || [];
+            const intervEl = document.getElementById('ctrlHighEffList');
+            intervEl.innerHTML = intervals.length ? intervals.map(i =>
+                '<div style="margin-bottom:8px;font-size:13px;"><strong>' + i.control_var + '</strong>: ' +
+                (i.high_efficiency_range || []).join(' ~ ') + ' ' + (i.unit || '') +
+                ' &nbsp; 区间平均COP: ' + (i.avg_cop_in_range || 0).toFixed(3) +
+                ' &nbsp; 样本: ' + (i.sample_count || 0) + '</div>'
+            ).join('') : '<div style="color:#888;">暂无控制变量高能效区间数据</div>';
+
+            if (surfaces.length) {
+                renderSelectedSurface();
+            } else {
+                try {
+                    echarts.init(document.getElementById('surfaceHeatmap')).clear();
+                    echarts.init(document.getElementById('surfaceScatter3d')).clear();
+                } catch(e) {}
+            }
+        }
+
+        function renderSelectedSurface() {
+            const surfaces = window._surfacesData || [];
+            const idx = parseInt(document.getElementById('surfaceSelect').value, 10) || 0;
+            const s = surfaces[idx];
+            if (!s) return;
+
+            const heatmapData = [];
+            const hm = s.heatmap_data || [];
+            for (let iy = 0; iy < hm.length; iy++) {
+                for (let ix = 0; ix < (hm[iy] || []).length; ix++) {
+                    const v = hm[iy][ix];
+                    if (v != null) heatmapData.push([ix, iy, v]);
+                }
+            }
+
+            const heatmapChart = echarts.init(document.getElementById('surfaceHeatmap'));
+            heatmapChart.setOption({
+                title: { text: s.chiller_name + ' 性能热力图', left: 'center', textStyle: { fontSize: 14 } },
+                tooltip: { position: 'top', formatter: p => (s.x_labels?.[p.data[0]] || p.data[0]) + ' / ' + (s.y_labels?.[p.data[1]] || p.data[1]) + '<br/>COP: ' + p.data[2] },
+                grid: { left: '12%', right: '8%', bottom: '15%', top: '15%' },
+                xAxis: { type: 'category', data: s.x_labels || [], splitArea: { show: false } },
+                yAxis: { type: 'category', data: s.y_labels || [], splitArea: { show: false } },
+                visualMap: heatmapData.length ? { min: Math.min(...heatmapData.map(d=>d[2])), max: Math.max(...heatmapData.map(d=>d[2])), calculable: true, orient: 'vertical', left: 'left', inRange: { color: ['#e3f2fd','#1976d2','#0d47a1'] } } : {},
+                series: [{ type: 'heatmap', data: heatmapData }]
+            });
+            heatmapChart.resize();
+            window.addEventListener('resize', () => { heatmapChart.resize(); });
+
+            const scatterData = (s.scatter3d || []).map(d => [d[0], d[1], d[2]]);
+            const scatter3dChart = echarts.init(document.getElementById('surfaceScatter3d'));
+            const scatter3dOpt = scatterData.length ? {
+                title: { text: s.y_axis + ' vs COP', left: 'center', textStyle: { fontSize: 14 } },
+                tooltip: {
+                    formatter: function(p) {
+                        let h = '冷负荷: ' + p.value[0].toFixed(2) + '<br/>' + s.y_axis + ': ' + p.value[1].toFixed(2) + '<br/>COP: ' + p.value[2].toFixed(3);
+                        const env = (s.scatter3d_env || [])[p.dataIndex];
+                        if (env) h += '<br/>工况: 干球' + env.dry + '°C 湿球' + env.wet + '°C 湿度' + env.hum + '%';
+                        return h;
+                    }
+                },
+                xAxis3D: { type: 'value', name: s.x_axis },
+                yAxis3D: { type: 'value', name: s.y_axis },
+                zAxis3D: { type: 'value', name: 'COP' },
+                grid3D: { viewControl: { autoRotate: false }, width: '95%', height: '85%' },
+                series: [{ type: 'scatter3D', data: scatterData, symbolSize: 4, itemStyle: { opacity: 0.8 } }]
+            } : { title: { text: '无3D数据', left: 'center' } };
+            scatter3dChart.setOption(scatter3dOpt);
+            scatter3dChart.resize();
         }
     </script>
 </body>
