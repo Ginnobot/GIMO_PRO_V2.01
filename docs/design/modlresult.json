@@ -1,0 +1,571 @@
+{
+    "timestamp": "2026-03-03T17:57:05.750480",
+    "input_site_id": "CHW-PLANT-01",
+    "input_timestamp": "2026-03-03T17:57:02.429+08:00",
+    "optimizers": {
+      "v8_fast": {
+        "full": [
+          {
+            "rank": 1,
+            "predicted_cop": "6.60",
+            "current_cop": "5.82",
+            "cop_improvement": "0.78",
+            "cop_improvement_percent": "13.45",
+            "predicted_cooling_capacity": {
+              "Sys_L_CH": "685.62",
+              "Sys_M_CH": "1563.90"
+            },
+            "capacity_constraint_note": "所有候选均未通过容量约束检查，按预测冷量降序排列",
+            "parameter_optimization": {
+              "timestamp": "2026-03-03T17:57:05+08:00",
+              "site": "CHW-PLANT-01",
+              "scenario": 0,
+              "system_control": [
+                {
+                  "sys_id": "Sys_CW",
+                  "Ctrl_CW_ReturnTemp_AI_Set": "22.00",
+                  "Ctrl_CW_DeltaTSet_AI_Set": "3.50",
+                  "Ctrl_CHP_PressDiff_AI_Set": null,
+                  "devices": []
+                },
+                {
+                  "sys_id": "Sys_L_CH",
+                  "Ctrl_CW_ReturnTemp_AI_Set": null,
+                  "Ctrl_CW_DeltaTSet_AI_Set": null,
+                  "Ctrl_CHP_PressDiff_AI_Set": "0.58",
+                  "devices": [
+                    {
+                      "device_id": "CHLR01",
+                      "Ctrl_OutletTemp_AI_Set": "11.20"
+                    },
+                    {
+                      "device_id": "CHLR02",
+                      "Ctrl_OutletTemp_AI_Set": "11.20"
+                    }
+                  ]
+                },
+                {
+                  "sys_id": "Sys_M_CH",
+                  "Ctrl_CW_ReturnTemp_AI_Set": null,
+                  "Ctrl_CW_DeltaTSet_AI_Set": null,
+                  "Ctrl_CHP_PressDiff_AI_Set": "0.58",
+                  "devices": [
+                    {
+                      "device_id": "CHLR03",
+                      "Ctrl_OutletTemp_AI_Set": "13.10"
+                    },
+                    {
+                      "device_id": "CHLR04",
+                      "Ctrl_OutletTemp_AI_Set": "13.10"
+                    }
+                  ]
+                }
+              ]
+            },
+            "start_stop_strategy": {
+              "timestamp": "2026-03-03T17:57:05+08:00",
+              "site": "CHW-PLANT-01",
+              "scenario": 0,
+              "systems": [
+                {
+                  "sys_id": "Sys_L_CH",
+                  "CHP_ONSTART_QUANTITY": 1,
+                  "devices": [
+                    {
+                      "device_id": "CHLR01",
+                      "Equip_RunStatus_Level_AI_Set": 1
+                    },
+                    {
+                      "device_id": "CHLR02",
+                      "Equip_RunStatus_Level_AI_Set": 2
+                    }
+                  ]
+                },
+                {
+                  "sys_id": "Sys_M_CH",
+                  "CHP_ONSTART_QUANTITY": 1,
+                  "devices": [
+                    {
+                      "device_id": "CHLR03",
+                      "Equip_RunStatus_Level_AI_Set": 1
+                    },
+                    {
+                      "device_id": "CHLR04",
+                      "Equip_RunStatus_Level_AI_Set": 2
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "rank": 2,
+            "predicted_cop": "6.60",
+            "current_cop": "5.82",
+            "cop_improvement": "0.78",
+            "cop_improvement_percent": "13.45",
+            "predicted_cooling_capacity": {
+              "Sys_L_CH": "685.62",
+              "Sys_M_CH": "1563.90"
+            },
+            "capacity_constraint_note": "所有候选均未通过容量约束检查，按预测冷量降序排列",
+            "parameter_optimization": {
+              "timestamp": "2026-03-03T17:57:05+08:00",
+              "site": "CHW-PLANT-01",
+              "scenario": 0,
+              "system_control": [
+                {
+                  "sys_id": "Sys_CW",
+                  "Ctrl_CW_ReturnTemp_AI_Set": "22.00",
+                  "Ctrl_CW_DeltaTSet_AI_Set": "3.40",
+                  "Ctrl_CHP_PressDiff_AI_Set": null,
+                  "devices": []
+                },
+                {
+                  "sys_id": "Sys_L_CH",
+                  "Ctrl_CW_ReturnTemp_AI_Set": null,
+                  "Ctrl_CW_DeltaTSet_AI_Set": null,
+                  "Ctrl_CHP_PressDiff_AI_Set": "0.58",
+                  "devices": [
+                    {
+                      "device_id": "CHLR01",
+                      "Ctrl_OutletTemp_AI_Set": "11.20"
+                    },
+                    {
+                      "device_id": "CHLR02",
+                      "Ctrl_OutletTemp_AI_Set": "11.20"
+                    }
+                  ]
+                },
+                {
+                  "sys_id": "Sys_M_CH",
+                  "Ctrl_CW_ReturnTemp_AI_Set": null,
+                  "Ctrl_CW_DeltaTSet_AI_Set": null,
+                  "Ctrl_CHP_PressDiff_AI_Set": "0.58",
+                  "devices": [
+                    {
+                      "device_id": "CHLR03",
+                      "Ctrl_OutletTemp_AI_Set": "13.10"
+                    },
+                    {
+                      "device_id": "CHLR04",
+                      "Ctrl_OutletTemp_AI_Set": "13.10"
+                    }
+                  ]
+                }
+              ]
+            },
+            "start_stop_strategy": {
+              "timestamp": "2026-03-03T17:57:05+08:00",
+              "site": "CHW-PLANT-01",
+              "scenario": 0,
+              "systems": [
+                {
+                  "sys_id": "Sys_L_CH",
+                  "CHP_ONSTART_QUANTITY": 1,
+                  "devices": [
+                    {
+                      "device_id": "CHLR01",
+                      "Equip_RunStatus_Level_AI_Set": 1
+                    },
+                    {
+                      "device_id": "CHLR02",
+                      "Equip_RunStatus_Level_AI_Set": 2
+                    }
+                  ]
+                },
+                {
+                  "sys_id": "Sys_M_CH",
+                  "CHP_ONSTART_QUANTITY": 1,
+                  "devices": [
+                    {
+                      "device_id": "CHLR03",
+                      "Equip_RunStatus_Level_AI_Set": 1
+                    },
+                    {
+                      "device_id": "CHLR04",
+                      "Equip_RunStatus_Level_AI_Set": 2
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "rank": 3,
+            "predicted_cop": "6.60",
+            "current_cop": "5.82",
+            "cop_improvement": "0.78",
+            "cop_improvement_percent": "13.45",
+            "predicted_cooling_capacity": {
+              "Sys_L_CH": "685.62",
+              "Sys_M_CH": "1563.90"
+            },
+            "capacity_constraint_note": "所有候选均未通过容量约束检查，按预测冷量降序排列",
+            "parameter_optimization": {
+              "timestamp": "2026-03-03T17:57:05+08:00",
+              "site": "CHW-PLANT-01",
+              "scenario": 0,
+              "system_control": [
+                {
+                  "sys_id": "Sys_CW",
+                  "Ctrl_CW_ReturnTemp_AI_Set": "22.00",
+                  "Ctrl_CW_DeltaTSet_AI_Set": "3.50",
+                  "Ctrl_CHP_PressDiff_AI_Set": null,
+                  "devices": []
+                },
+                {
+                  "sys_id": "Sys_L_CH",
+                  "Ctrl_CW_ReturnTemp_AI_Set": null,
+                  "Ctrl_CW_DeltaTSet_AI_Set": null,
+                  "Ctrl_CHP_PressDiff_AI_Set": "0.58",
+                  "devices": [
+                    {
+                      "device_id": "CHLR01",
+                      "Ctrl_OutletTemp_AI_Set": "11.20"
+                    },
+                    {
+                      "device_id": "CHLR02",
+                      "Ctrl_OutletTemp_AI_Set": "11.20"
+                    }
+                  ]
+                },
+                {
+                  "sys_id": "Sys_M_CH",
+                  "Ctrl_CW_ReturnTemp_AI_Set": null,
+                  "Ctrl_CW_DeltaTSet_AI_Set": null,
+                  "Ctrl_CHP_PressDiff_AI_Set": "0.58",
+                  "devices": [
+                    {
+                      "device_id": "CHLR03",
+                      "Ctrl_OutletTemp_AI_Set": "13.10"
+                    },
+                    {
+                      "device_id": "CHLR04",
+                      "Ctrl_OutletTemp_AI_Set": "13.10"
+                    }
+                  ]
+                }
+              ]
+            },
+            "start_stop_strategy": {
+              "timestamp": "2026-03-03T17:57:05+08:00",
+              "site": "CHW-PLANT-01",
+              "scenario": 0,
+              "systems": [
+                {
+                  "sys_id": "Sys_L_CH",
+                  "CHP_ONSTART_QUANTITY": 1,
+                  "devices": [
+                    {
+                      "device_id": "CHLR02",
+                      "Equip_RunStatus_Level_AI_Set": 1
+                    },
+                    {
+                      "device_id": "CHLR01",
+                      "Equip_RunStatus_Level_AI_Set": 2
+                    }
+                  ]
+                },
+                {
+                  "sys_id": "Sys_M_CH",
+                  "CHP_ONSTART_QUANTITY": 1,
+                  "devices": [
+                    {
+                      "device_id": "CHLR03",
+                      "Equip_RunStatus_Level_AI_Set": 1
+                    },
+                    {
+                      "device_id": "CHLR04",
+                      "Equip_RunStatus_Level_AI_Set": 2
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "parameter_only": [
+          {
+            "rank": 1,
+            "predicted_cop": "6.60",
+            "current_cop": "5.82",
+            "cop_improvement": "0.78",
+            "cop_improvement_percent": "13.45",
+            "predicted_cooling_capacity": {
+              "Sys_L_CH": "691.82",
+              "Sys_M_CH": "1551.56"
+            },
+            "capacity_constraint_note": "所有候选均未通过容量约束检查，按预测冷量降序排列",
+            "parameter_optimization": {
+              "timestamp": "2026-03-03T17:57:05+08:00",
+              "site": "CHW-PLANT-01",
+              "scenario": 0,
+              "system_control": [
+                {
+                  "sys_id": "Sys_CW",
+                  "Ctrl_CW_ReturnTemp_AI_Set": "22.00",
+                  "Ctrl_CW_DeltaTSet_AI_Set": "3.50",
+                  "Ctrl_CHP_PressDiff_AI_Set": null,
+                  "devices": []
+                },
+                {
+                  "sys_id": "Sys_L_CH",
+                  "Ctrl_CW_ReturnTemp_AI_Set": null,
+                  "Ctrl_CW_DeltaTSet_AI_Set": null,
+                  "Ctrl_CHP_PressDiff_AI_Set": "0.58",
+                  "devices": [
+                    {
+                      "device_id": "CHLR01",
+                      "Ctrl_OutletTemp_AI_Set": "11.20"
+                    },
+                    {
+                      "device_id": "CHLR02",
+                      "Ctrl_OutletTemp_AI_Set": "11.20"
+                    }
+                  ]
+                },
+                {
+                  "sys_id": "Sys_M_CH",
+                  "Ctrl_CW_ReturnTemp_AI_Set": null,
+                  "Ctrl_CW_DeltaTSet_AI_Set": null,
+                  "Ctrl_CHP_PressDiff_AI_Set": "0.58",
+                  "devices": [
+                    {
+                      "device_id": "CHLR03",
+                      "Ctrl_OutletTemp_AI_Set": "13.10"
+                    },
+                    {
+                      "device_id": "CHLR04",
+                      "Ctrl_OutletTemp_AI_Set": "13.10"
+                    }
+                  ]
+                }
+              ]
+            },
+            "start_stop_strategy": {
+              "timestamp": "2026-03-03T17:57:05+08:00",
+              "site": "CHW-PLANT-01",
+              "scenario": 0,
+              "systems": [
+                {
+                  "sys_id": "Sys_L_CH",
+                  "CHP_ONSTART_QUANTITY": 1,
+                  "devices": [
+                    {
+                      "device_id": "CHLR01",
+                      "Equip_RunStatus_Level_AI_Set": 1
+                    },
+                    {
+                      "device_id": "CHLR02",
+                      "Equip_RunStatus_Level_AI_Set": 10
+                    }
+                  ]
+                },
+                {
+                  "sys_id": "Sys_M_CH",
+                  "CHP_ONSTART_QUANTITY": 1,
+                  "devices": [
+                    {
+                      "device_id": "CHLR03",
+                      "Equip_RunStatus_Level_AI_Set": 10
+                    },
+                    {
+                      "device_id": "CHLR04",
+                      "Equip_RunStatus_Level_AI_Set": 1
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "rank": 2,
+            "predicted_cop": "6.60",
+            "current_cop": "5.82",
+            "cop_improvement": "0.78",
+            "cop_improvement_percent": "13.45",
+            "predicted_cooling_capacity": {
+              "Sys_L_CH": "691.82",
+              "Sys_M_CH": "1551.56"
+            },
+            "capacity_constraint_note": "所有候选均未通过容量约束检查，按预测冷量降序排列",
+            "parameter_optimization": {
+              "timestamp": "2026-03-03T17:57:05+08:00",
+              "site": "CHW-PLANT-01",
+              "scenario": 0,
+              "system_control": [
+                {
+                  "sys_id": "Sys_CW",
+                  "Ctrl_CW_ReturnTemp_AI_Set": "22.00",
+                  "Ctrl_CW_DeltaTSet_AI_Set": "3.40",
+                  "Ctrl_CHP_PressDiff_AI_Set": null,
+                  "devices": []
+                },
+                {
+                  "sys_id": "Sys_L_CH",
+                  "Ctrl_CW_ReturnTemp_AI_Set": null,
+                  "Ctrl_CW_DeltaTSet_AI_Set": null,
+                  "Ctrl_CHP_PressDiff_AI_Set": "0.58",
+                  "devices": [
+                    {
+                      "device_id": "CHLR01",
+                      "Ctrl_OutletTemp_AI_Set": "11.20"
+                    },
+                    {
+                      "device_id": "CHLR02",
+                      "Ctrl_OutletTemp_AI_Set": "11.20"
+                    }
+                  ]
+                },
+                {
+                  "sys_id": "Sys_M_CH",
+                  "Ctrl_CW_ReturnTemp_AI_Set": null,
+                  "Ctrl_CW_DeltaTSet_AI_Set": null,
+                  "Ctrl_CHP_PressDiff_AI_Set": "0.58",
+                  "devices": [
+                    {
+                      "device_id": "CHLR03",
+                      "Ctrl_OutletTemp_AI_Set": "13.10"
+                    },
+                    {
+                      "device_id": "CHLR04",
+                      "Ctrl_OutletTemp_AI_Set": "13.10"
+                    }
+                  ]
+                }
+              ]
+            },
+            "start_stop_strategy": {
+              "timestamp": "2026-03-03T17:57:05+08:00",
+              "site": "CHW-PLANT-01",
+              "scenario": 0,
+              "systems": [
+                {
+                  "sys_id": "Sys_L_CH",
+                  "CHP_ONSTART_QUANTITY": 1,
+                  "devices": [
+                    {
+                      "device_id": "CHLR01",
+                      "Equip_RunStatus_Level_AI_Set": 1
+                    },
+                    {
+                      "device_id": "CHLR02",
+                      "Equip_RunStatus_Level_AI_Set": 10
+                    }
+                  ]
+                },
+                {
+                  "sys_id": "Sys_M_CH",
+                  "CHP_ONSTART_QUANTITY": 1,
+                  "devices": [
+                    {
+                      "device_id": "CHLR03",
+                      "Equip_RunStatus_Level_AI_Set": 10
+                    },
+                    {
+                      "device_id": "CHLR04",
+                      "Equip_RunStatus_Level_AI_Set": 1
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "rank": 3,
+            "predicted_cop": "6.56",
+            "current_cop": "5.82",
+            "cop_improvement": "0.74",
+            "cop_improvement_percent": "12.73",
+            "predicted_cooling_capacity": {
+              "Sys_L_CH": "663.40",
+              "Sys_M_CH": "1573.70"
+            },
+            "capacity_constraint_note": "所有候选均未通过容量约束检查，按预测冷量降序排列",
+            "parameter_optimization": {
+              "timestamp": "2026-03-03T17:57:05+08:00",
+              "site": "CHW-PLANT-01",
+              "scenario": 0,
+              "system_control": [
+                {
+                  "sys_id": "Sys_CW",
+                  "Ctrl_CW_ReturnTemp_AI_Set": "22.20",
+                  "Ctrl_CW_DeltaTSet_AI_Set": "3.40",
+                  "Ctrl_CHP_PressDiff_AI_Set": null,
+                  "devices": []
+                },
+                {
+                  "sys_id": "Sys_L_CH",
+                  "Ctrl_CW_ReturnTemp_AI_Set": null,
+                  "Ctrl_CW_DeltaTSet_AI_Set": null,
+                  "Ctrl_CHP_PressDiff_AI_Set": "0.58",
+                  "devices": [
+                    {
+                      "device_id": "CHLR01",
+                      "Ctrl_OutletTemp_AI_Set": "11.20"
+                    },
+                    {
+                      "device_id": "CHLR02",
+                      "Ctrl_OutletTemp_AI_Set": "11.20"
+                    }
+                  ]
+                },
+                {
+                  "sys_id": "Sys_M_CH",
+                  "Ctrl_CW_ReturnTemp_AI_Set": null,
+                  "Ctrl_CW_DeltaTSet_AI_Set": null,
+                  "Ctrl_CHP_PressDiff_AI_Set": "0.58",
+                  "devices": [
+                    {
+                      "device_id": "CHLR03",
+                      "Ctrl_OutletTemp_AI_Set": "13.10"
+                    },
+                    {
+                      "device_id": "CHLR04",
+                      "Ctrl_OutletTemp_AI_Set": "13.10"
+                    }
+                  ]
+                }
+              ]
+            },
+            "start_stop_strategy": {
+              "timestamp": "2026-03-03T17:57:05+08:00",
+              "site": "CHW-PLANT-01",
+              "scenario": 0,
+              "systems": [
+                {
+                  "sys_id": "Sys_L_CH",
+                  "CHP_ONSTART_QUANTITY": 1,
+                  "devices": [
+                    {
+                      "device_id": "CHLR01",
+                      "Equip_RunStatus_Level_AI_Set": 1
+                    },
+                    {
+                      "device_id": "CHLR02",
+                      "Equip_RunStatus_Level_AI_Set": 10
+                    }
+                  ]
+                },
+                {
+                  "sys_id": "Sys_M_CH",
+                  "CHP_ONSTART_QUANTITY": 1,
+                  "devices": [
+                    {
+                      "device_id": "CHLR03",
+                      "Equip_RunStatus_Level_AI_Set": 10
+                    },
+                    {
+                      "device_id": "CHLR04",
+                      "Equip_RunStatus_Level_AI_Set": 1
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  }

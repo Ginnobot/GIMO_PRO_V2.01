@@ -5,6 +5,7 @@
 
 import sys
 import os
+import io
 from loguru import logger
 from app.core.config import settings
 
@@ -12,6 +13,13 @@ from app.core.config import settings
 def setup_logging():
     """配置日志系统"""
     logger.remove()
+    # Windows 控制台默认 GBK，无法输出部分 Unicode 字符，改用 UTF-8 避免 UnicodeEncodeError
+    if sys.platform == "win32":
+        try:
+            sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace")
+            sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding="utf-8", errors="replace")
+        except (AttributeError, OSError):
+            pass
     
     log_format = (
         "<green>{time:YYYY-MM-DD HH:mm:ss}</green> | "

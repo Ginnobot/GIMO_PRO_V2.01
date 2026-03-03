@@ -67,12 +67,18 @@ class DatabaseManager:
     async def init(self):
         """初始化数据库连接"""
         try:
+            # 本地连接时禁用 SSL，避免部分环境下 "connection was closed" 错误
+            connect_args = {}
+            url = settings.DATABASE_URL
+            if "localhost" in url or "127.0.0.1" in url:
+                connect_args["ssl"] = False
             self._engine = create_async_engine(
-                settings.DATABASE_URL,
+                url,
                 pool_size=settings.DATABASE_POOL_SIZE,
                 max_overflow=settings.DATABASE_MAX_OVERFLOW,
                 pool_pre_ping=True,
                 echo=settings.APP_DEBUG,
+                connect_args=connect_args if connect_args else {},
             )
             
             self._session_factory = async_sessionmaker(

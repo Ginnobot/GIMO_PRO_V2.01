@@ -78,7 +78,8 @@ async def get_auto_connect():
 @router.get("/status")
 async def get_status():
     """获取连接状态和统计信息"""
-    return BaseResponse.success(realtime_collection_service.statistics)
+    stats = await realtime_collection_service.get_statistics()
+    return BaseResponse.success(stats)
 
 
 @router.get("/records")
@@ -87,11 +88,10 @@ async def get_records(
     offset: int = 0,
 ):
     """获取采集记录"""
-    records = realtime_collection_service.get_records(limit=limit, offset=offset)
-    columns = realtime_collection_service.get_columns()
-    total = realtime_collection_service.get_record_count()
+    records = await realtime_collection_service.get_records(limit=limit, offset=offset)
+    columns = await realtime_collection_service.get_columns()
+    total = await realtime_collection_service.get_record_count()
     
-    # 获取列名中文映射
     column_names = _get_column_name_map(columns)
     
     return BaseResponse.success({
@@ -107,10 +107,9 @@ async def get_records(
 @router.get("/records/all")
 async def get_all_records():
     """获取所有采集记录"""
-    records = realtime_collection_service.get_all_records()
-    columns = realtime_collection_service.get_columns()
+    records = await realtime_collection_service.get_all_records()
+    columns = await realtime_collection_service.get_columns()
     
-    # 获取列名中文映射
     column_names = _get_column_name_map(columns)
     
     return BaseResponse.success({
@@ -126,18 +125,16 @@ async def clear_records():
     """
     清空采集记录（手动清除）
     
-    此操作将删除所有采集记录及持久化文件
-    服务重启后数据不可恢复
+    此操作将删除数据库中所有采集记录
     """
-    realtime_collection_service.clear_records()
-    return BaseResponse.success(None, "已清空所有记录（含持久化数据）")
+    await realtime_collection_service.clear_records()
+    return BaseResponse.success(None, "已清空所有记录")
 
 
 @router.post("/save")
 async def save_records():
-    """手动保存当前记录到文件"""
-    realtime_collection_service.save_now()
-    stats = realtime_collection_service.statistics
+    """数据库模式下记录已实时落库，此接口保留用于兼容"""
+    stats = await realtime_collection_service.get_statistics()
     return BaseResponse.success({
         "record_count": stats["record_count"],
         "total_records_ever": stats.get("total_records_ever", 0),
@@ -313,9 +310,12 @@ def get_realtime_html() -> str:
         
         <div class="card">
             <div class="status-bar">
-                <div class="status-indicator">
-                    <div class="status-dot disconnected" id="statusDot"></div>
-                    <span id="statusText">未连接</span>
+                <div class="status-indicator" style="flex-wrap: wrap; gap: 12px;">
+                    <div style="display: flex; align-items: center; gap: 10px;">
+                        <div class="status-dot disconnected" id="statusDot"></div>
+                        <span id="statusText">未连接</span>
+                    </div>
+                    <span id="dbStatus" style="flex-shrink: 0; padding: 4px 10px; border-radius: 4px; font-size: 12px; background: #e0e0e0; color: #666; font-weight: 500;">数据库: 检测中</span>
                 </div>
                 <div class="stats">
                     <div class="stat-item">
@@ -344,7 +344,7 @@ def get_realtime_html() -> str:
             <div class="toolbar">
                 <div class="record-count">
                     显示 <span id="showingCount">0</span> 条记录
-                    <span id="persistInfo" style="margin-left: 15px; color: #28a745; font-size: 12px;"></span>
+                    <span id="storageInfo" style="margin-left: 15px; font-size: 12px;"></span>
                 </div>
                 <div class="auto-refresh">
                     <input type="checkbox" id="autoRefresh" checked>
@@ -442,11 +442,32 @@ def get_realtime_html() -> str:
                     const stats = result.data;
                     isConnected = stats.is_connected;
                     updateConnectionUI();
+                    if (isConnected && document.getElementById('autoRefresh').checked) {
+                        startAutoRefresh();
+                    }
                     
                     document.getElementById('messageCount').textContent = stats.messages_received || 0;
                     document.getElementById('bytesReceived').textContent = formatBytes(stats.bytes_received || 0);
                     document.getElementById('recordCount').textContent = stats.record_count || 0;
                     document.getElementById('totalRecords').textContent = stats.total_records_ever || stats.record_count || 0;
+                    
+                    const dbEl = document.getElementById('dbStatus');
+                    const storageEl = document.getElementById('storageInfo');
+                    if (dbEl && storageEl) {
+                        if (stats.db_connected === true) {
+                            dbEl.textContent = '数据库: 已连接';
+                            dbEl.style.background = '#d4edda';
+                            dbEl.style.color = '#155724';
+                            storageEl.textContent = '存储: 数据库';
+                            storageEl.style.color = '#28a745';
+                        } else {
+                            dbEl.textContent = '数据库: 未连接 (文件存储)';
+                            dbEl.style.background = '#fff3cd';
+                            dbEl.style.color = '#856404';
+                            storageEl.textContent = '存储: 文件 (mqtt_records.json)';
+                            storageEl.style.color = '#856404';
+                        }
+                    }
                     
                     if (stats.last_message_time) {
                         const time = new Date(stats.last_message_time);
@@ -554,12 +575,12 @@ def get_realtime_html() -> str:
         
         async function clearRecords() {
             const recordCount = document.getElementById('recordCount').textContent;
-            if (confirm(`确定要永久删除所有 ${recordCount} 条采集记录吗？\n\n⚠️ 此操作将同时删除持久化文件，服务重启后数据不可恢复！`)) {
+            if (confirm(`确定要永久删除所有 ${recordCount} 条采集记录吗？\n\n⚠️ 此操作不可恢复！`)) {
                 try {
                     await fetch('/api/v1/realtime-collection/records', { method: 'DELETE' });
                     lastRecordCount = 0;
                     currentPage = 1;
-                    document.getElementById('persistInfo').textContent = '';
+                    document.getElementById('storageInfo').textContent = '';
                     fetchRecords();
                     fetchStatus();
                     alert('已清空所有记录');
@@ -574,7 +595,7 @@ def get_realtime_html() -> str:
                 const response = await fetch('/api/v1/realtime-collection/save', { method: 'POST' });
                 const result = await response.json();
                 if (result.code === 0) {
-                    alert(`已保存 ${result.data.record_count} 条记录到文件`);
+                    alert(`已保存 ${result.data.record_count || 0} 条记录`);
                 } else {
                     alert('保存失败: ' + result.message);
                 }
@@ -616,11 +637,15 @@ def get_realtime_html() -> str:
             }
         });
         
-        // 初始化
+        // 初始化：从服务端同步连接状态，刷新页面后保持已连接显示
         fetchStatus().then(() => {
-            const recordCount = parseInt(document.getElementById('recordCount').textContent);
+            const recordCount = parseInt(document.getElementById('recordCount').textContent) || 0;
             if (recordCount > 0 && !isConnected) {
-                document.getElementById('persistInfo').textContent = '(已加载 ' + recordCount + ' 条历史记录)';
+                const storageEl = document.getElementById('storageInfo');
+                if (storageEl && !storageEl.textContent) {
+                    storageEl.textContent = '(已加载 ' + recordCount + ' 条历史记录)';
+                    storageEl.style.color = '#666';
+                }
             }
         });
         // 自动连接设置

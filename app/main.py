@@ -22,7 +22,15 @@ async def lifespan(app: FastAPI):
     
     await init_db()
     logger.info("数据库连接已初始化")
-    
+
+    try:
+        from app.core.database import db_manager
+        if db_manager._engine:
+            from app.modules.realtime_collection.models import RealtimeCollectionRecord  # noqa: F401
+            await db_manager.create_tables()
+    except Exception as e:
+        logger.warning(f"创建数据表失败: {e}，实时采集将使用内存模式")
+
     # 尝试MQTT自动连接
     try:
         from app.modules.realtime_collection.service import realtime_collection_service
@@ -34,14 +42,12 @@ async def lifespan(app: FastAPI):
     
     yield
     
-    # 关闭前保存MQTT采集数据
+    # 关闭前：数据库模式已实时落库，无需额外保存
     try:
         from app.modules.realtime_collection.service import realtime_collection_service
-        if realtime_collection_service.get_record_count() > 0:
-            realtime_collection_service.save_now()
-            logger.info(f"已保存 {realtime_collection_service.get_record_count()} 条MQTT采集记录")
+        realtime_collection_service.save_now()
     except Exception as e:
-        logger.error(f"保存MQTT记录失败: {e}")
+        logger.error(f"MQTT采集收尾失败: {e}")
     
     await close_db()
     logger.info("应用已关闭")
@@ -94,7 +100,9 @@ def register_routers(app: FastAPI):
     from app.modules.efficiency_diagnosis.api import router as efficiency_diagnosis_router
     from app.modules.realtime_collection.api import router as realtime_collection_router
     from app.modules.performance_inference.api import router as performance_inference_router
-    
+    from app.modules.config_manager.api import router as config_manager_router
+    from app.modules.strategy_log.api import router as strategy_log_router
+
     app.include_router(data_collection_router, prefix="/api/v1")
     app.include_router(data_preprocess_router, prefix="/api/v1")
     app.include_router(energy_diagnosis_router, prefix="/api/v1")
@@ -110,6 +118,8 @@ def register_routers(app: FastAPI):
     app.include_router(efficiency_diagnosis_router, prefix="/api/v1")
     app.include_router(realtime_collection_router, prefix="/api/v1")
     app.include_router(performance_inference_router, prefix="/api/v1")
+    app.include_router(config_manager_router, prefix="/api/v1")
+    app.include_router(strategy_log_router, prefix="/api/v1")
 
 
 def register_exception_handlers(app: FastAPI):
@@ -166,6 +176,13 @@ def register_exception_handlers(app: FastAPI):
 
 
 app = create_app()
+
+
+@app.get("/strategy-log", tags=["系统"])
+async def strategy_log_redirect():
+    """重定向到控制策略日志页面"""
+    from fastapi.responses import RedirectResponse
+    return RedirectResponse(url="/api/v1/strategy-log/")
 
 
 @app.get("/", tags=["系统"])
