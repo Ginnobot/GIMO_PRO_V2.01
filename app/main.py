@@ -93,6 +93,7 @@ def register_routers(app: FastAPI):
     from app.modules.topology.api import router as topology_router
     from app.modules.efficiency_diagnosis.api import router as efficiency_diagnosis_router
     from app.modules.realtime_collection.api import router as realtime_collection_router
+    from app.modules.performance_inference.api import router as performance_inference_router
     
     app.include_router(data_collection_router, prefix="/api/v1")
     app.include_router(data_preprocess_router, prefix="/api/v1")
@@ -108,6 +109,7 @@ def register_routers(app: FastAPI):
     app.include_router(topology_router, prefix="/api/v1")
     app.include_router(efficiency_diagnosis_router, prefix="/api/v1")
     app.include_router(realtime_collection_router, prefix="/api/v1")
+    app.include_router(performance_inference_router, prefix="/api/v1")
 
 
 def register_exception_handlers(app: FastAPI):

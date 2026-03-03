@@ -11,7 +11,8 @@ from app.modules.efficiency_diagnosis.schemas import (
     AIControlStats, AIComparisonResult, PreSalesAnalysis, OperationAnalysis,
     AnalysisMode, ConditionMatchedComparison, ConditionMatchedPair,
     AnomalyRecord, EquipmentPerformance, ControlParameterAnalysis,
-    ParameterDifference, ParameterDifferenceAnalysis, AnomalyTimeSegment
+    ParameterDifference, ParameterDifferenceAnalysis, AnomalyTimeSegment,
+    SegmentInfluenceFactor, AnomalyParamValue, ControlActionSuggestion
 )
 from app.modules.efficiency_diagnosis.rules import DiagnosisRuleEngine
 from app.modules.efficiency_diagnosis.optimizer import OptimizationStrategyGenerator
@@ -1656,6 +1657,651 @@ class EfficiencyDiagnosisService:
                         time_segments=cop_time_segments,
                     ))
         
+        # ========== 能耗类不良现象检测 ==========
+        
+        # 辅助函数：分析分段内的关键影响因素
+        def analyze_segment_factors(data_indices: List[int], data: List[Dict], cop_by_ts: Dict) -> List[SegmentInfluenceFactor]:
+            """分析某个时段内的关键影响因素变化"""
+            factors = []
+            if not data_indices or len(data_indices) < 2:
+                return factors
+            
+            # 关键影响因素列表 (id, name, impact_desc)
+            factor_params = [
+                ("Env_WetBulbTemp", "湿球温度", "湿球温度升高会降低冷却塔效率，导致COP下降"),
+                ("Env_DryBulbTemp", "室外干球温度", "室外温度升高增加冷负荷和制冷难度"),
+                ("Env_RelHumidity", "室外相对湿度", "湿度变化影响蒸发冷却效果"),
+                ("Res_L_CoolingCap1", "低温冷负荷1", "冷负荷变化影响设备运行状态"),
+                ("Res_M_CoolingCap1", "中温冷负荷1", "冷负荷变化影响设备运行状态"),
+                ("Sys_CW_InletTemp", "冷却水进水温度", "冷却水温度影响冷机效率"),
+                ("Sys_CW_TempDiff", "冷却水温差", "温差过小说明换热效率低"),
+            ]
+            
+            first_idx = data_indices[0]
+            last_idx = data_indices[-1]
+            
+            for param_id, param_name, impact_desc in factor_params:
+                values = []
+                for idx in data_indices:
+                    if idx < len(data) and param_id in data[idx]:
+                        val = data[idx].get(param_id)
+                        if val is not None:
+                            values.append(val)
+                
+                if len(values) >= 2:
+                    start_val = values[0]
+                    end_val = values[-1]
+                    avg_val = statistics.mean(values)
+                    change = end_val - start_val
+                    change_pct = (change / start_val * 100) if start_val != 0 else 0
+                    
+                    # 只记录有明显变化的因素
+                    if abs(change_pct) > 5 or abs(change) > 1:
+                        direction = "上升" if change > 0 else ("下降" if change < 0 else "稳定")
+                        factors.append(SegmentInfluenceFactor(
+                            factor_name=param_name,
+                            factor_id=param_id,
+                            start_value=round(start_val, 2),
+                            end_value=round(end_val, 2),
+                            avg_value=round(avg_val, 2),
+                            change_amount=round(change, 2),
+                            change_percent=round(change_pct, 1),
+                            change_direction=direction,
+                            impact_note=impact_desc if abs(change_pct) > 10 else "",
+                        ))
+            
+            # 按变化幅度排序，取前5个
+            factors.sort(key=lambda x: abs(x.change_percent), reverse=True)
+            return factors[:5]
+        
+        # 1. COP剧烈波动检测
+        if cop_results and len(cop_list) > 10:
+            # 计算滑动窗口内的COP标准差
+            window_size = 6  # 30分钟窗口
+            cop_volatility_periods = []
+            current_start = None
+            current_indices = []
+            
+            for i in range(len(cop_list) - window_size + 1):
+                window = cop_list[i:i + window_size]
+                valid_window = [c for c in window if c > 0]
+                if len(valid_window) >= 3:
+                    window_std = statistics.stdev(valid_window)
+                    window_mean = statistics.mean(valid_window)
+                    cv = window_std / window_mean if window_mean > 0 else 0  # 变异系数
+                    
+                    if cv > 0.15:  # 变异系数超过15%视为剧烈波动
+                        if current_start is None:
+                            current_start = i
+                        current_indices.append(i)
+                    else:
+                        if current_start is not None and len(current_indices) >= 2:
+                            cop_volatility_periods.append({
+                                "start_idx": current_start,
+                                "end_idx": current_indices[-1] + window_size - 1,
+                                "indices": list(range(current_start, current_indices[-1] + window_size)),
+                            })
+                        current_start = None
+                        current_indices = []
+            
+            if current_start is not None and len(current_indices) >= 2:
+                cop_volatility_periods.append({
+                    "start_idx": current_start,
+                    "end_idx": current_indices[-1] + window_size - 1,
+                    "indices": list(range(current_start, min(current_indices[-1] + window_size, len(data)))),
+                })
+            
+            if cop_volatility_periods:
+                anomaly_id += 1
+                volatility_segments = []
+                total_vol_duration = 0
+                
+                for seg_idx, period in enumerate(cop_volatility_periods, 1):
+                    indices = period["indices"]
+                    duration = len(indices) * 5
+                    total_vol_duration += duration
+                    
+                    seg_cops = [cop_list[i] for i in indices if i < len(cop_list) and cop_list[i] > 0]
+                    seg_avg = statistics.mean(seg_cops) if seg_cops else 0
+                    seg_std = statistics.stdev(seg_cops) if len(seg_cops) > 1 else 0
+                    seg_min = min(seg_cops) if seg_cops else 0
+                    seg_max = max(seg_cops) if seg_cops else 0
+                    
+                    start_ts = data[indices[0]].get("timestamp", "") if indices[0] < len(data) else ""
+                    end_ts = data[indices[-1]].get("timestamp", "") if indices[-1] < len(data) else ""
+                    
+                    cop_diff_pct = round((seg_avg - baseline_cop) / baseline_cop * 100, 2) if baseline_cop > 0 else 0
+                    
+                    # 分析关键影响因素
+                    factors = analyze_segment_factors(indices, data, cop_by_timestamp)
+                    
+                    # 计算该分段的 CV 值（变异系数 = 标准差/均值）
+                    seg_cv = (seg_std / seg_avg * 100) if seg_avg > 0 else 0
+                    
+                    volatility_segments.append(AnomalyTimeSegment(
+                        segment_id=seg_idx,
+                        start_time=start_ts,
+                        end_time=end_ts,
+                        duration_minutes=duration,
+                        avg_value=round(seg_cv, 1),  # 波动系数CV (%)
+                        min_value=round(seg_min, 3),
+                        max_value=round(seg_max, 3),
+                        data_points=len(indices),
+                        segment_cop_avg=round(seg_avg, 3),
+                        baseline_cop=round(baseline_cop, 3),
+                        cop_diff_from_baseline=cop_diff_pct,
+                        influence_factors=factors,
+                    ))
+                
+                # 计算所有波动分段的平均 CV 值
+                all_cv_values = [s.avg_value for s in volatility_segments if s.avg_value > 0]
+                overall_cv = statistics.mean(all_cv_values) if all_cv_values else 0
+                
+                anomalies.append(AnomalyRecord(
+                    anomaly_id=f"ANO-{anomaly_id:03d}",
+                    anomaly_type="cop_volatility",
+                    parameter="system_cop",
+                    parameter_name="系统COP波动",
+                    severity="warning",
+                    start_time=volatility_segments[0].start_time if volatility_segments else "",
+                    end_time=volatility_segments[-1].end_time if volatility_segments else "",
+                    duration_minutes=total_vol_duration,
+                    occurrence_count=len(volatility_segments),
+                    avg_value=round(overall_cv, 1),  # 平均变异系数CV (%)
+                    expected_range="CV < 15%",
+                    impact_description="COP剧烈波动说明系统运行不稳定，可能存在控制参数频繁调整或负荷突变",
+                    time_segments=volatility_segments,
+                ))
+        
+        # 2. 大马拉小车检测（设备开多负载低）
+        chiller_run_fields = [
+            "Equip_L_CH1_RunStatus", "Equip_L_CH2_RunStatus",
+            "Equip_M_CH1_RunStatus", "Equip_M_CH2_RunStatus"
+        ]
+        load_fields = [
+            ("Equip_L_CH1_LoadRate", "Equip_L_CH1_RunStatus"),
+            ("Equip_L_CH2_LoadRate", "Equip_L_CH2_RunStatus"),
+            ("Equip_M_CH1_LoadRate", "Equip_M_CH1_RunStatus"),
+            ("Equip_M_CH2_LoadRate", "Equip_M_CH2_RunStatus"),
+        ]
+        
+        oversize_periods = []
+        current_start = None
+        current_indices = []
+        
+        for i, d in enumerate(data):
+            running_count = sum(1 for f in chiller_run_fields if d.get(f, 0) == 1)
+            avg_load = 0
+            load_count = 0
+            for load_f, run_f in load_fields:
+                if d.get(run_f, 0) == 1 and load_f in d:
+                    load_val = d.get(load_f, 0)
+                    if load_val and load_val > 0:
+                        avg_load += load_val
+                        load_count += 1
+            
+            if load_count > 0:
+                avg_load = avg_load / load_count
+            
+            # 大马拉小车：开机>=2台且平均负载<40%
+            is_oversize = running_count >= 2 and avg_load < 40 and avg_load > 0
+            
+            if is_oversize:
+                if current_start is None:
+                    current_start = i
+                current_indices.append(i)
+            else:
+                if current_start is not None and len(current_indices) >= 3:
+                    oversize_periods.append({"indices": current_indices[:]})
+                current_start = None
+                current_indices = []
+        
+        if current_start is not None and len(current_indices) >= 3:
+            oversize_periods.append({"indices": current_indices[:]})
+        
+        if oversize_periods:
+            anomaly_id += 1
+            oversize_segments = []
+            total_os_duration = 0
+            
+            # 收集所有分段的采集参数
+            all_loads = []
+            all_cooling_loads = []
+            all_running_counts = []
+            
+            for seg_idx, period in enumerate(oversize_periods, 1):
+                indices = period["indices"]
+                duration = len(indices) * 5
+                total_os_duration += duration
+                
+                # 计算该时段平均负载率
+                loads = []
+                for idx in indices:
+                    d = data[idx]
+                    running_count = sum(1 for f in chiller_run_fields if d.get(f, 0) == 1)
+                    all_running_counts.append(running_count)
+                    
+                    cooling = (d.get("Res_L_CoolingCap1", 0) or 0) + (d.get("Res_M_CoolingCap1", 0) or 0)
+                    if cooling: all_cooling_loads.append(cooling)
+                    
+                    for load_f, run_f in load_fields:
+                        if d.get(run_f, 0) == 1 and load_f in d:
+                            load_val = d.get(load_f, 0)
+                            if load_val and load_val > 0:
+                                loads.append(load_val)
+                                all_loads.append(load_val)
+                
+                seg_avg_load = statistics.mean(loads) if loads else 0
+                start_ts = data[indices[0]].get("timestamp", "") if indices else ""
+                end_ts = data[indices[-1]].get("timestamp", "") if indices else ""
+                
+                seg_cops = [cop_list[i] for i in indices if i < len(cop_list) and cop_list[i] > 0]
+                seg_cop_avg = statistics.mean(seg_cops) if seg_cops else 0
+                cop_diff_pct = round((seg_cop_avg - baseline_cop) / baseline_cop * 100, 2) if baseline_cop > 0 else 0
+                
+                factors = analyze_segment_factors(indices, data, cop_by_timestamp)
+                
+                oversize_segments.append(AnomalyTimeSegment(
+                    segment_id=seg_idx,
+                    start_time=start_ts,
+                    end_time=end_ts,
+                    duration_minutes=duration,
+                    avg_value=round(seg_avg_load, 1),  # 平均负载率
+                    min_value=round(min(loads) if loads else 0, 1),
+                    max_value=round(max(loads) if loads else 0, 1),
+                    data_points=len(indices),
+                    segment_cop_avg=round(seg_cop_avg, 3),
+                    baseline_cop=round(baseline_cop, 3),
+                    cop_diff_from_baseline=cop_diff_pct,
+                    influence_factors=factors,
+                ))
+            
+            # 构建相关采集参数
+            os_related_params = []
+            if all_loads:
+                os_related_params.append(AnomalyParamValue(
+                    param_id="chiller_load_rate", param_name="冷水机组负载率",
+                    avg_value=round(statistics.mean(all_loads), 1),
+                    min_value=round(min(all_loads), 1), max_value=round(max(all_loads), 1), unit="%"
+                ))
+            if all_running_counts:
+                os_related_params.append(AnomalyParamValue(
+                    param_id="running_count", param_name="运行机组数量",
+                    avg_value=round(statistics.mean(all_running_counts), 1),
+                    min_value=min(all_running_counts), max_value=max(all_running_counts), unit="台"
+                ))
+            if all_cooling_loads:
+                os_related_params.append(AnomalyParamValue(
+                    param_id="total_cooling", param_name="总冷负荷",
+                    avg_value=round(statistics.mean(all_cooling_loads), 1),
+                    min_value=round(min(all_cooling_loads), 1), max_value=round(max(all_cooling_loads), 1), unit="kW"
+                ))
+            
+            # 控制建议：减少开机台数
+            os_control_suggestions = [
+                ControlActionSuggestion(
+                    control_param_id="chiller_count", control_param_name="运行冷水机组台数",
+                    current_value=round(statistics.mean(all_running_counts) if all_running_counts else 2, 0),
+                    suggested_value=max(1, round(statistics.mean(all_running_counts) - 1 if all_running_counts else 1, 0)),
+                    adjustment_direction="下调", adjustment_amount=1, unit="台",
+                    reason="减少开机台数，提高单机负载率至60-80%最佳区间"
+                )
+            ]
+            
+            anomalies.append(AnomalyRecord(
+                anomaly_id=f"ANO-{anomaly_id:03d}",
+                anomaly_type="oversize_operation",
+                parameter="chiller_load_rate",
+                parameter_name="大马拉小车",
+                severity="warning",
+                start_time=oversize_segments[0].start_time if oversize_segments else "",
+                end_time=oversize_segments[-1].end_time if oversize_segments else "",
+                duration_minutes=total_os_duration,
+                occurrence_count=len(oversize_segments),
+                avg_value=round(statistics.mean([s.avg_value for s in oversize_segments]) if oversize_segments else 0, 1),
+                expected_range="单机负载率 > 50%",
+                impact_description="多台设备低负载运行，能效低下，建议减少开机台数提高单机负载率",
+                time_segments=oversize_segments,
+                related_params=os_related_params,
+                control_suggestions=os_control_suggestions,
+            ))
+        
+        # 3. 小马拉大车检测（设备开少负载过高）
+        undersize_periods = []
+        current_start = None
+        current_indices = []
+        
+        for i, d in enumerate(data):
+            running_count = sum(1 for f in chiller_run_fields if d.get(f, 0) == 1)
+            avg_load = 0
+            load_count = 0
+            for load_f, run_f in load_fields:
+                if d.get(run_f, 0) == 1 and load_f in d:
+                    load_val = d.get(load_f, 0)
+                    if load_val and load_val > 0:
+                        avg_load += load_val
+                        load_count += 1
+            
+            if load_count > 0:
+                avg_load = avg_load / load_count
+            
+            # 小马拉大车：开机1台且平均负载>90%
+            is_undersize = running_count == 1 and avg_load > 90
+            
+            if is_undersize:
+                if current_start is None:
+                    current_start = i
+                current_indices.append(i)
+            else:
+                if current_start is not None and len(current_indices) >= 3:
+                    undersize_periods.append({"indices": current_indices[:]})
+                current_start = None
+                current_indices = []
+        
+        if current_start is not None and len(current_indices) >= 3:
+            undersize_periods.append({"indices": current_indices[:]})
+        
+        if undersize_periods:
+            anomaly_id += 1
+            undersize_segments = []
+            total_us_duration = 0
+            
+            # 收集采集参数
+            us_all_loads = []
+            us_all_cooling = []
+            us_running_counts = []
+            
+            for seg_idx, period in enumerate(undersize_periods, 1):
+                indices = period["indices"]
+                duration = len(indices) * 5
+                total_us_duration += duration
+                
+                loads = []
+                for idx in indices:
+                    d = data[idx]
+                    running_count = sum(1 for f in chiller_run_fields if d.get(f, 0) == 1)
+                    us_running_counts.append(running_count)
+                    
+                    cooling = (d.get("Res_L_CoolingCap1", 0) or 0) + (d.get("Res_M_CoolingCap1", 0) or 0)
+                    if cooling: us_all_cooling.append(cooling)
+                    
+                    for load_f, run_f in load_fields:
+                        if d.get(run_f, 0) == 1 and load_f in d:
+                            load_val = d.get(load_f, 0)
+                            if load_val and load_val > 0:
+                                loads.append(load_val)
+                                us_all_loads.append(load_val)
+                
+                seg_avg_load = statistics.mean(loads) if loads else 0
+                start_ts = data[indices[0]].get("timestamp", "") if indices else ""
+                end_ts = data[indices[-1]].get("timestamp", "") if indices else ""
+                
+                seg_cops = [cop_list[i] for i in indices if i < len(cop_list) and cop_list[i] > 0]
+                seg_cop_avg = statistics.mean(seg_cops) if seg_cops else 0
+                cop_diff_pct = round((seg_cop_avg - baseline_cop) / baseline_cop * 100, 2) if baseline_cop > 0 else 0
+                
+                factors = analyze_segment_factors(indices, data, cop_by_timestamp)
+                
+                undersize_segments.append(AnomalyTimeSegment(
+                    segment_id=seg_idx,
+                    start_time=start_ts,
+                    end_time=end_ts,
+                    duration_minutes=duration,
+                    avg_value=round(seg_avg_load, 1),
+                    min_value=round(min(loads) if loads else 0, 1),
+                    max_value=round(max(loads) if loads else 0, 1),
+                    data_points=len(indices),
+                    segment_cop_avg=round(seg_cop_avg, 3),
+                    baseline_cop=round(baseline_cop, 3),
+                    cop_diff_from_baseline=cop_diff_pct,
+                    influence_factors=factors,
+                ))
+            
+            # 相关采集参数
+            us_related_params = []
+            if us_all_loads:
+                us_related_params.append(AnomalyParamValue(
+                    param_id="chiller_load_rate", param_name="冷水机组负载率",
+                    avg_value=round(statistics.mean(us_all_loads), 1),
+                    min_value=round(min(us_all_loads), 1), max_value=round(max(us_all_loads), 1), unit="%"
+                ))
+            if us_running_counts:
+                us_related_params.append(AnomalyParamValue(
+                    param_id="running_count", param_name="运行机组数量",
+                    avg_value=round(statistics.mean(us_running_counts), 1),
+                    min_value=min(us_running_counts), max_value=max(us_running_counts), unit="台"
+                ))
+            if us_all_cooling:
+                us_related_params.append(AnomalyParamValue(
+                    param_id="total_cooling", param_name="总冷负荷",
+                    avg_value=round(statistics.mean(us_all_cooling), 1),
+                    min_value=round(min(us_all_cooling), 1), max_value=round(max(us_all_cooling), 1), unit="kW"
+                ))
+            
+            # 控制建议：增加开机台数
+            us_control_suggestions = [
+                ControlActionSuggestion(
+                    control_param_id="chiller_count", control_param_name="运行冷水机组台数",
+                    current_value=round(statistics.mean(us_running_counts) if us_running_counts else 1, 0),
+                    suggested_value=round(statistics.mean(us_running_counts) + 1 if us_running_counts else 2, 0),
+                    adjustment_direction="上调", adjustment_amount=1, unit="台",
+                    reason="增加开机台数，分担负荷，避免单机过载降低效率"
+                )
+            ]
+            
+            anomalies.append(AnomalyRecord(
+                anomaly_id=f"ANO-{anomaly_id:03d}",
+                anomaly_type="undersize_operation",
+                parameter="chiller_load_rate",
+                parameter_name="小马拉大车",
+                severity="critical",
+                start_time=undersize_segments[0].start_time if undersize_segments else "",
+                end_time=undersize_segments[-1].end_time if undersize_segments else "",
+                duration_minutes=total_us_duration,
+                occurrence_count=len(undersize_segments),
+                avg_value=round(statistics.mean([s.avg_value for s in undersize_segments]) if undersize_segments else 0, 1),
+                expected_range="单机负载率 < 90%",
+                impact_description="设备过载运行，能效下降且有设备损坏风险，建议增加开机台数",
+                time_segments=undersize_segments,
+                related_params=us_related_params,
+                control_suggestions=us_control_suggestions,
+            ))
+        
+        # 4. 大流量小温差检测（换热效率低，流量过大）
+        large_flow_periods = []
+        current_start = None
+        current_indices = []
+        
+        for i, d in enumerate(data):
+            # 冷却水温差
+            cw_temp_diff = d.get("Sys_CW_TempDiff", 0) or 0
+            # 冷冻水温差（可以用供回水温度差计算）
+            chw_supply = d.get("Sys_CHW_SupplyTemp", 0) or 0
+            chw_return = d.get("Sys_CHW_ReturnTemp", 0) or 0
+            chw_temp_diff = abs(chw_return - chw_supply) if chw_supply and chw_return else 0
+            
+            # 大流量小温差：温差<3°C且有负荷（流量大但换热效率低）
+            total_cooling = (d.get("Res_L_CoolingCap1", 0) or 0) + (d.get("Res_M_CoolingCap1", 0) or 0)
+            is_large_flow_small_diff = (cw_temp_diff > 0 and cw_temp_diff < 3) and total_cooling > 100
+            
+            if is_large_flow_small_diff:
+                if current_start is None:
+                    current_start = i
+                current_indices.append(i)
+            else:
+                if current_start is not None and len(current_indices) >= 3:
+                    large_flow_periods.append({"indices": current_indices[:]})
+                current_start = None
+                current_indices = []
+        
+        if current_start is not None and len(current_indices) >= 3:
+            large_flow_periods.append({"indices": current_indices[:]})
+        
+        if large_flow_periods:
+            anomaly_id += 1
+            large_flow_segments = []
+            total_lf_duration = 0
+            
+            # 收集所有分段的采集参数
+            all_cw_temp_diffs = []
+            all_cw_inlet_temps = []
+            all_cw_outlet_temps = []
+            all_chw_temp_diffs = []
+            all_cooling_loads = []
+            all_press_diffs = []
+            
+            for seg_idx, period in enumerate(large_flow_periods, 1):
+                indices = period["indices"]
+                duration = len(indices) * 5
+                total_lf_duration += duration
+                
+                temp_diffs = []
+                for idx in indices:
+                    d = data[idx]
+                    td = d.get("Sys_CW_TempDiff", 0)
+                    if td and td > 0:
+                        temp_diffs.append(td)
+                        all_cw_temp_diffs.append(td)
+                    
+                    # 收集其他参数
+                    cw_in = d.get("Sys_CW_InletTemp", 0)
+                    if cw_in: all_cw_inlet_temps.append(cw_in)
+                    cw_out = d.get("Sys_CW_OutletTemp", 0)
+                    if cw_out: all_cw_outlet_temps.append(cw_out)
+                    
+                    cooling = (d.get("Res_L_CoolingCap1", 0) or 0) + (d.get("Res_M_CoolingCap1", 0) or 0)
+                    if cooling: all_cooling_loads.append(cooling)
+                    
+                    press_l = d.get("Ctrl_L_CHP_PressDiffSet", 0)
+                    press_m = d.get("Ctrl_M_CHP_PressDiffSet", 0)
+                    if press_l: all_press_diffs.append(press_l)
+                    if press_m: all_press_diffs.append(press_m)
+                
+                seg_avg_diff = statistics.mean(temp_diffs) if temp_diffs else 0
+                start_ts = data[indices[0]].get("timestamp", "") if indices else ""
+                end_ts = data[indices[-1]].get("timestamp", "") if indices else ""
+                
+                seg_cops = [cop_list[i] for i in indices if i < len(cop_list) and cop_list[i] > 0]
+                seg_cop_avg = statistics.mean(seg_cops) if seg_cops else 0
+                cop_diff_pct = round((seg_cop_avg - baseline_cop) / baseline_cop * 100, 2) if baseline_cop > 0 else 0
+                
+                factors = analyze_segment_factors(indices, data, cop_by_timestamp)
+                
+                large_flow_segments.append(AnomalyTimeSegment(
+                    segment_id=seg_idx,
+                    start_time=start_ts,
+                    end_time=end_ts,
+                    duration_minutes=duration,
+                    avg_value=round(seg_avg_diff, 2),  # 平均温差
+                    min_value=round(min(temp_diffs) if temp_diffs else 0, 2),
+                    max_value=round(max(temp_diffs) if temp_diffs else 0, 2),
+                    data_points=len(indices),
+                    segment_cop_avg=round(seg_cop_avg, 3),
+                    baseline_cop=round(baseline_cop, 3),
+                    cop_diff_from_baseline=cop_diff_pct,
+                    influence_factors=factors,
+                ))
+            
+            # 构建相关采集参数值
+            related_params = []
+            if all_cw_temp_diffs:
+                related_params.append(AnomalyParamValue(
+                    param_id="Sys_CW_TempDiff",
+                    param_name="冷却水温差",
+                    avg_value=round(statistics.mean(all_cw_temp_diffs), 2),
+                    min_value=round(min(all_cw_temp_diffs), 2),
+                    max_value=round(max(all_cw_temp_diffs), 2),
+                    unit="°C"
+                ))
+            if all_cw_inlet_temps:
+                related_params.append(AnomalyParamValue(
+                    param_id="Sys_CW_InletTemp",
+                    param_name="冷却水进水温度",
+                    avg_value=round(statistics.mean(all_cw_inlet_temps), 2),
+                    min_value=round(min(all_cw_inlet_temps), 2),
+                    max_value=round(max(all_cw_inlet_temps), 2),
+                    unit="°C"
+                ))
+            if all_cooling_loads:
+                related_params.append(AnomalyParamValue(
+                    param_id="total_cooling_load",
+                    param_name="总冷负荷",
+                    avg_value=round(statistics.mean(all_cooling_loads), 1),
+                    min_value=round(min(all_cooling_loads), 1),
+                    max_value=round(max(all_cooling_loads), 1),
+                    unit="kW"
+                ))
+            if all_press_diffs:
+                related_params.append(AnomalyParamValue(
+                    param_id="CHP_PressDiffSet",
+                    param_name="冷冻水泵压差设定值",
+                    avg_value=round(statistics.mean(all_press_diffs), 2),
+                    min_value=round(min(all_press_diffs), 2),
+                    max_value=round(max(all_press_diffs), 2),
+                    unit="bar"
+                ))
+            
+            # 构建控制动作建议
+            control_suggestions = []
+            
+            # 压差设定建议：大流量小温差通常需要降低压差（减小流量）
+            if all_press_diffs:
+                current_press = statistics.mean(all_press_diffs)
+                suggested_press = max(0.4, current_press * 0.8)  # 建议降低20%
+                control_suggestions.append(ControlActionSuggestion(
+                    control_param_id="Ctrl_L_CHP_PressDiffSet",
+                    control_param_name="低温冷冻水泵压差设定值",
+                    current_value=round(current_press, 2),
+                    suggested_value=round(suggested_press, 2),
+                    adjustment_direction="下调",
+                    adjustment_amount=round(current_press - suggested_press, 2),
+                    unit="bar",
+                    reason="降低压差以减小流量，提高温差，改善换热效率"
+                ))
+                control_suggestions.append(ControlActionSuggestion(
+                    control_param_id="Ctrl_M_CHP_PressDiffSet",
+                    control_param_name="中温冷冻水泵压差设定值",
+                    current_value=round(current_press, 2),
+                    suggested_value=round(suggested_press, 2),
+                    adjustment_direction="下调",
+                    adjustment_amount=round(current_press - suggested_press, 2),
+                    unit="bar",
+                    reason="降低压差以减小流量，提高温差，改善换热效率"
+                ))
+            
+            # 冷却水温差设定建议
+            if all_cw_temp_diffs:
+                current_cw_diff = statistics.mean(all_cw_temp_diffs)
+                suggested_cw_diff = 4.5  # 建议温差4-5°C
+                control_suggestions.append(ControlActionSuggestion(
+                    control_param_id="Ctrl_CW_DeltaTSet",
+                    control_param_name="冷却水温差设定值",
+                    current_value=round(current_cw_diff, 2),
+                    suggested_value=suggested_cw_diff,
+                    adjustment_direction="上调",
+                    adjustment_amount=round(suggested_cw_diff - current_cw_diff, 2),
+                    unit="°C",
+                    reason="提高温差设定值，减小冷却水流量，降低水泵能耗"
+                ))
+            
+            anomalies.append(AnomalyRecord(
+                anomaly_id=f"ANO-{anomaly_id:03d}",
+                anomaly_type="large_flow_small_diff",
+                parameter="temp_diff",
+                parameter_name="大流量小温差",
+                severity="warning",
+                start_time=large_flow_segments[0].start_time if large_flow_segments else "",
+                end_time=large_flow_segments[-1].end_time if large_flow_segments else "",
+                duration_minutes=total_lf_duration,
+                occurrence_count=len(large_flow_segments),
+                avg_value=round(statistics.mean([s.avg_value for s in large_flow_segments]) if large_flow_segments else 0, 2),
+                expected_range="温差 > 3°C",
+                impact_description="温差过小说明流量过大，水泵输配能耗增加，应降低压差设定减小流量",
+                time_segments=large_flow_segments,
+                related_params=related_params,
+                control_suggestions=control_suggestions,
+            ))
+        
         # 汇总统计
         anomaly_summary = {
             "total_count": len(anomalies),
@@ -2199,74 +2845,7 @@ class EfficiencyDiagnosisService:
                 "inference_method": "基于高COP时段的参数分布推理最佳设定值",
             })
         
-        # ========== 维度2：AI控制效果分析（同工况对比）==========
-        ai_improvement = 0
-        ai_details = []
-        
-        # 分析数据中AI控制vs非AI控制的效果
-        without_ai_cops = []
-        with_ai_cops = []
-        
-        cop_map = {}
-        if cop_results:
-            for r in cop_results:
-                ts = r.get("timestamp") if isinstance(r, dict) else getattr(r, "timestamp", "")
-                cop_map[ts] = r
-        
-        for d in data:
-            ctrl_mode = d.get("Sys_CtrlMode", 0)
-            ts = d.get("timestamp", "")
-            cop_data = cop_map.get(ts)
-            
-            if cop_data:
-                cop_val = cop_data.get("system_cop") if isinstance(cop_data, dict) else getattr(cop_data, "system_cop", 0)
-                if cop_val and cop_val > 0:
-                    if ctrl_mode == 0 or ctrl_mode == "0":
-                        without_ai_cops.append(cop_val)
-                    else:
-                        with_ai_cops.append(cop_val)
-        
-        if without_ai_cops and with_ai_cops:
-            avg_without_ai = statistics.mean(without_ai_cops)
-            avg_with_ai = statistics.mean(with_ai_cops)
-            
-            # 如果AI控制已经更好，说明AI策略有效
-            if avg_with_ai > avg_without_ai:
-                ai_effect = (avg_with_ai - avg_without_ai) / avg_without_ai
-                ai_improvement = ai_effect  # AI已实现的提升
-                ai_details.append({
-                    "comparison": "AI控制 vs 非AI控制",
-                    "without_ai_avg_cop": round(avg_without_ai, 3),
-                    "with_ai_avg_cop": round(avg_with_ai, 3),
-                    "current_improvement": f"+{round(ai_effect * 100, 1)}%",
-                    "data_count": f"非AI {len(without_ai_cops)}条 / AI {len(with_ai_cops)}条",
-                    "status": "AI控制效果良好，继续优化可进一步提升",
-                })
-            else:
-                # AI控制效果不佳，存在优化空间
-                potential = (avg_without_ai - avg_with_ai) / avg_without_ai
-                ai_improvement = potential * 0.5  # 修复后预期恢复50%的差距
-                ai_details.append({
-                    "comparison": "AI控制 vs 非AI控制",
-                    "without_ai_avg_cop": round(avg_without_ai, 3),
-                    "with_ai_avg_cop": round(avg_with_ai, 3),
-                    "current_gap": f"-{round(potential * 100, 1)}%",
-                    "data_count": f"非AI {len(without_ai_cops)}条 / AI {len(with_ai_cops)}条",
-                    "status": "AI控制策略需优化",
-                    "fix_potential": f"优化后预期提升 +{round(ai_improvement * 100, 1)}%",
-                })
-        
-        if ai_details:
-            optimization_details.append({
-                "category": "AI控制策略优化",
-                "icon": "🤖",
-                "total_improvement_percent": round(ai_improvement * 100, 2),
-                "description": "基于同工况AI与非AI控制效果对比",
-                "details": ai_details,
-                "inference_method": "分析控制模式0/1下的COP差异",
-            })
-        
-        # ========== 维度3：不良现象修复潜力 ==========
+        # ========== 维度2：不良现象修复潜力 ==========
         anomaly_improvement = 0
         anomaly_details = []
         
@@ -2322,18 +2901,18 @@ class EfficiencyDiagnosisService:
         # ========== 汇总计算 ==========
         # 各维度的总提升（考虑叠加递减效应）
         # 注：设备负载率优化需要调整启停策略，不是控制参数能直接实现的，故不计入
+        # 注：AI控制策略对比已移除（当前数据显示AI控制效果不明显）
         improvements = [
             control_param_improvement,
-            ai_improvement,
             anomaly_improvement,
         ]
         improvements.sort(reverse=True)
         
-        # 叠加效应：第一个100%，后续依次×0.6
+        # 叠加效应：第一个100%，后续依次×0.7
         total_improvement = 0
-        diminishing = [1.0, 0.6, 0.4]
+        diminishing = [1.0, 0.7]
         for i, imp in enumerate(improvements):
-            factor = diminishing[i] if i < len(diminishing) else 0.2
+            factor = diminishing[i] if i < len(diminishing) else 0.3
             total_improvement += imp * factor
         
         # 上限约束：不超过(best_cop - baseline_cop) / baseline_cop
@@ -2346,7 +2925,6 @@ class EfficiencyDiagnosisService:
         # 添加汇总信息
         dimension_details = [
             {"dimension": "控制参数优化", "contribution": round(control_param_improvement * 100, 2)},
-            {"dimension": "AI控制策略", "contribution": round(ai_improvement * 100, 2)},
             {"dimension": "不良现象修复", "contribution": round(anomaly_improvement * 100, 2)},
         ]
         # 过滤掉贡献为0的维度

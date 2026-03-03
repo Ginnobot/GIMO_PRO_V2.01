@@ -260,6 +260,19 @@ class AIComparisonResult(BaseModel):
     recommendations: List[str] = Field(default=[], description="改进建议")
 
 
+class SegmentInfluenceFactor(BaseModel):
+    """分段关键影响因素"""
+    factor_name: str = Field(..., description="因素名称")
+    factor_id: str = Field("", description="因素ID")
+    start_value: float = Field(0, description="时段开始值")
+    end_value: float = Field(0, description="时段结束值")
+    avg_value: float = Field(0, description="时段平均值")
+    change_amount: float = Field(0, description="变化量")
+    change_percent: float = Field(0, description="变化百分比")
+    change_direction: str = Field("", description="变化方向：上升/下降/稳定")
+    impact_note: str = Field("", description="影响说明")
+
+
 class AnomalyTimeSegment(BaseModel):
     """异常时间分段"""
     segment_id: int = Field(..., description="分段ID")
@@ -273,6 +286,29 @@ class AnomalyTimeSegment(BaseModel):
     segment_cop_avg: float = Field(0, description="分段系统COP均值")
     baseline_cop: float = Field(0, description="基线COP")
     cop_diff_from_baseline: float = Field(0, description="与基线COP差异(百分比)")
+    influence_factors: List[SegmentInfluenceFactor] = Field(default_factory=list, description="关键影响因素")
+
+
+class AnomalyParamValue(BaseModel):
+    """异常现象相关采集参数值"""
+    param_id: str = Field(..., description="参数ID")
+    param_name: str = Field(..., description="参数名称")
+    avg_value: float = Field(0, description="平均值")
+    min_value: float = Field(0, description="最小值")
+    max_value: float = Field(0, description="最大值")
+    unit: str = Field("", description="单位")
+
+
+class ControlActionSuggestion(BaseModel):
+    """控制动作建议"""
+    control_param_id: str = Field(..., description="控制参数ID")
+    control_param_name: str = Field(..., description="控制参数名称")
+    current_value: float = Field(0, description="当前平均值")
+    suggested_value: float = Field(0, description="建议值")
+    adjustment_direction: str = Field("", description="调整方向：上调/下调/维持")
+    adjustment_amount: float = Field(0, description="调整幅度")
+    unit: str = Field("", description="单位")
+    reason: str = Field("", description="调整原因")
 
 
 class AnomalyRecord(BaseModel):
@@ -290,6 +326,8 @@ class AnomalyRecord(BaseModel):
     expected_range: str = Field("", description="正常范围")
     impact_description: str = Field("", description="影响描述")
     time_segments: List[AnomalyTimeSegment] = Field(default=[], description="具体时间分段列表")
+    related_params: List[AnomalyParamValue] = Field(default_factory=list, description="相关采集参数值")
+    control_suggestions: List[ControlActionSuggestion] = Field(default_factory=list, description="控制动作建议")
 
 
 class EquipmentPerformance(BaseModel):

@@ -2390,8 +2390,9 @@ def get_diagnosis_html() -> str:
             if (data.anomalies && data.anomalies.length > 0) {
                 const summary = data.anomaly_summary || {};
                 
-                // 存储异常数据用于点击展示
+                // 存储异常数据和时序数据用于点击展示
                 window.anomalyData = data.anomalies;
+                window.timeSeriesData = data.time_series;
                 
                 html += `
                 <div style="margin:25px 0;">
@@ -2423,7 +2424,11 @@ def get_diagnosis_html() -> str:
                                         'pressure_abnormal': '压力异常',
                                         'temp_abnormal': '温度异常',
                                         'low_cop': 'COP过低',
-                                        'high_energy': '能耗过高'
+                                        'high_energy': '能耗过高',
+                                        'cop_volatility': 'COP波动剧烈',
+                                        'oversize_operation': '大马拉小车',
+                                        'undersize_operation': '小马拉大车',
+                                        'large_flow_small_diff': '大流量小温差'
                                     };
                                     const sevColor = a.severity === 'critical' ? '#f44336' : '#ff9800';
                                     const sevText = a.severity === 'critical' ? '严重' : '警告';
@@ -3078,6 +3083,122 @@ def get_diagnosis_html() -> str:
             document.getElementById('operationContent').innerHTML = html;
         }
         
+        // 渲染相关采集参数值
+        function renderRelatedParams(params) {
+            if (!params || params.length === 0) return '';
+            
+            return '<div style="margin-top:20px;">' +
+                '<h4 style="font-size:14px;color:#333;margin-bottom:12px;">📊 相关采集参数值</h4>' +
+                '<div style="display:grid;grid-template-columns:repeat(auto-fill, minmax(200px, 1fr));gap:10px;">' +
+                params.map(p => {
+                    return '<div style="padding:12px;background:#f0f7ff;border-radius:8px;border-left:3px solid #1976d2;">' +
+                        '<div style="font-weight:600;color:#1976d2;margin-bottom:6px;">' + p.param_name + '</div>' +
+                        '<div style="font-size:20px;font-weight:bold;color:#333;">' + p.avg_value + ' <span style="font-size:12px;color:#666;">' + p.unit + '</span></div>' +
+                        '<div style="font-size:11px;color:#888;margin-top:4px;">范围: ' + p.min_value + ' ~ ' + p.max_value + ' ' + p.unit + '</div>' +
+                    '</div>';
+                }).join('') +
+                '</div>' +
+            '</div>';
+        }
+        
+        // 渲染控制动作建议
+        function renderControlSuggestions(suggestions) {
+            if (!suggestions || suggestions.length === 0) return '';
+            
+            return '<div style="margin-top:20px;">' +
+                '<h4 style="font-size:14px;color:#333;margin-bottom:12px;">🎯 控制动作建议</h4>' +
+                '<div style="display:grid;grid-template-columns:repeat(auto-fill, minmax(320px, 1fr));gap:12px;">' +
+                suggestions.map(s => {
+                    const dirColor = s.adjustment_direction === '上调' ? '#4caf50' : (s.adjustment_direction === '下调' ? '#f44336' : '#9e9e9e');
+                    const dirIcon = s.adjustment_direction === '上调' ? '↑' : (s.adjustment_direction === '下调' ? '↓' : '→');
+                    const arrowStyle = 'display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:50%;background:' + dirColor + ';color:#fff;font-size:16px;font-weight:bold;';
+                    
+                    return '<div style="padding:15px;background:#fff;border-radius:10px;box-shadow:0 2px 8px rgba(0,0,0,0.1);border-left:4px solid ' + dirColor + ';">' +
+                        '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">' +
+                            '<span style="font-weight:600;color:#333;font-size:13px;">' + s.control_param_name + '</span>' +
+                            '<span style="' + arrowStyle + '">' + dirIcon + '</span>' +
+                        '</div>' +
+                        '<div style="display:flex;align-items:center;gap:15px;margin-bottom:10px;">' +
+                            '<div style="text-align:center;flex:1;">' +
+                                '<div style="font-size:11px;color:#888;">当前值</div>' +
+                                '<div style="font-size:18px;font-weight:600;color:#666;">' + s.current_value + ' ' + s.unit + '</div>' +
+                            '</div>' +
+                            '<div style="font-size:20px;color:' + dirColor + ';">→</div>' +
+                            '<div style="text-align:center;flex:1;">' +
+                                '<div style="font-size:11px;color:#888;">建议值</div>' +
+                                '<div style="font-size:18px;font-weight:bold;color:' + dirColor + ';">' + s.suggested_value + ' ' + s.unit + '</div>' +
+                            '</div>' +
+                        '</div>' +
+                        '<div style="font-size:12px;color:#666;background:#f8f9fa;padding:8px;border-radius:6px;">' +
+                            '<strong style="color:' + dirColor + ';">' + s.adjustment_direction + ' ' + Math.abs(s.adjustment_amount).toFixed(2) + ' ' + s.unit + '</strong>' +
+                            '<br/>' + s.reason +
+                        '</div>' +
+                    '</div>';
+                }).join('') +
+                '</div>' +
+            '</div>';
+        }
+        
+        // 渲染分段关键影响因素
+        function renderSegmentFactors(segments) {
+            if (!segments || segments.length === 0) return '<div style="color:#888;font-size:12px;">暂无影响因素数据</div>';
+            
+            // 收集所有分段的影响因素
+            let allFactors = [];
+            segments.forEach((seg, segIdx) => {
+                if (seg.influence_factors && seg.influence_factors.length > 0) {
+                    seg.influence_factors.forEach(f => {
+                        allFactors.push({...f, segment_id: seg.segment_id || segIdx + 1});
+                    });
+                }
+            });
+            
+            if (allFactors.length === 0) {
+                return '<div style="color:#888;font-size:12px;">该异常时段内未检测到明显的影响因素变化</div>';
+            }
+            
+            // 按变化幅度排序
+            allFactors.sort((a, b) => Math.abs(b.change_percent || 0) - Math.abs(a.change_percent || 0));
+            
+            // 去重：同一因素只显示变化最大的
+            const factorMap = {};
+            allFactors.forEach(f => {
+                if (!factorMap[f.factor_name] || Math.abs(f.change_percent) > Math.abs(factorMap[f.factor_name].change_percent)) {
+                    factorMap[f.factor_name] = f;
+                }
+            });
+            
+            const uniqueFactors = Object.values(factorMap).slice(0, 6);
+            
+            if (uniqueFactors.length === 0) {
+                return '<div style="color:#888;font-size:12px;">该异常时段内未检测到明显的影响因素变化</div>';
+            }
+            
+            return '<div style="display:grid;grid-template-columns:repeat(auto-fill, minmax(280px, 1fr));gap:10px;">' +
+                uniqueFactors.map(f => {
+                    const dirColor = f.change_direction === '上升' ? '#f44336' : (f.change_direction === '下降' ? '#4caf50' : '#9e9e9e');
+                    const dirIcon = f.change_direction === '上升' ? '↑' : (f.change_direction === '下降' ? '↓' : '→');
+                    const changePct = f.change_percent || 0;
+                    const barWidth = Math.min(Math.abs(changePct) * 2, 100);
+                    
+                    return '<div style="padding:12px;background:#f8f9fa;border-radius:8px;border-left:3px solid ' + dirColor + ';">' +
+                        '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">' +
+                            '<span style="font-weight:600;color:#333;">' + f.factor_name + '</span>' +
+                            '<span style="font-size:18px;color:' + dirColor + ';">' + dirIcon + ' ' + (changePct >= 0 ? '+' : '') + changePct.toFixed(1) + '%</span>' +
+                        '</div>' +
+                        '<div style="font-size:12px;color:#666;margin-bottom:6px;">' +
+                            '起始值: <strong>' + f.start_value + '</strong> → 结束值: <strong>' + f.end_value + '</strong>' +
+                            ' (变化: ' + (f.change_amount >= 0 ? '+' : '') + f.change_amount + ')' +
+                        '</div>' +
+                        '<div style="height:4px;background:#e0e0e0;border-radius:2px;margin-bottom:6px;">' +
+                            '<div style="height:100%;width:' + barWidth + '%;background:' + dirColor + ';border-radius:2px;"></div>' +
+                        '</div>' +
+                        (f.impact_note ? '<div style="font-size:11px;color:#888;font-style:italic;">' + f.impact_note + '</div>' : '') +
+                    '</div>';
+                }).join('') +
+            '</div>';
+        }
+        
         // 显示异常时间分段详情
         function showAnomalyDetail(idx) {
             const anomaly = window.anomalyData[idx];
@@ -3087,7 +3208,11 @@ def get_diagnosis_html() -> str:
                 'pressure_abnormal': '压力异常',
                 'temp_abnormal': '温度异常',
                 'low_cop': 'COP过低',
-                'high_energy': '能耗过高'
+                'high_energy': '能耗过高',
+                'cop_volatility': 'COP波动剧烈',
+                'oversize_operation': '大马拉小车',
+                'undersize_operation': '小马拉大车',
+                'large_flow_small_diff': '大流量小温差'
             };
             
             document.getElementById('anomalyDetailTitle').textContent = 
@@ -3161,8 +3286,20 @@ def get_diagnosis_html() -> str:
                     <span style="color:#666;">分段COP为该异常时段内的系统COP均值，基线COP为整个数据集的COP均值。COP偏差展示该异常时段相对基线的效率损失。</span>
                 </div>
                 
-                <h4 style="font-size:14px;color:#333;margin-bottom:15px;">📊 时间轴可视化</h4>
-                <div id="anomalyTimelineChart" style="width:100%;height:200px;"></div>
+                <h4 style="font-size:14px;color:#333;margin-bottom:15px;">🔍 关键影响因素分析</h4>
+                <div id="segmentFactorsContainer" style="max-height:200px;overflow-y:auto;margin-bottom:15px;">
+                    ${renderSegmentFactors(segments)}
+                </div>
+                
+                <h4 style="font-size:14px;color:#333;margin-bottom:15px;">📊 分段时间轴</h4>
+                <div id="anomalyTimelineChart" style="width:100%;height:180px;"></div>
+                
+                <h4 style="font-size:14px;color:#333;margin:20px 0 15px 0;">📈 完整时间线COP分布（高亮异常时段）</h4>
+                <div id="fullTimelineChart" style="width:100%;height:250px;"></div>
+                
+                ${renderRelatedParams(anomaly.related_params)}
+                
+                ${renderControlSuggestions(anomaly.control_suggestions)}
                 
                 <div style="margin-top:15px;padding:12px;background:#fff3e0;border-radius:8px;font-size:13px;color:#e65100;">
                     <strong>影响说明：</strong>${anomaly.impact_description || '-'}
@@ -3173,7 +3310,10 @@ def get_diagnosis_html() -> str:
             document.getElementById('anomalyDetailModal').style.display = 'block';
             
             // 渲染时间轴图表
-            setTimeout(() => renderAnomalyTimeline(segments, anomaly), 100);
+            setTimeout(() => {
+                renderAnomalyTimeline(segments, anomaly);
+                renderFullTimelineWithHighlight(anomaly);
+            }, 100);
         }
         
         function renderAnomalyTimeline(segments, anomaly) {
@@ -3239,6 +3379,296 @@ def get_diagnosis_html() -> str:
             };
             
             chart.setOption(option);
+        }
+        
+        // 渲染完整时间线图表（高亮异常时段）
+        function renderFullTimelineWithHighlight(anomaly) {
+            const chartDom = document.getElementById('fullTimelineChart');
+            if (!chartDom || typeof echarts === 'undefined') return;
+            
+            const timeSeries = window.timeSeriesData;
+            if (!timeSeries || !timeSeries.cop || !timeSeries.cop.data) {
+                chartDom.innerHTML = '<div style="color:#888;text-align:center;padding:40px;">暂无完整时序数据</div>';
+                return;
+            }
+            
+            const copData = timeSeries.cop.data;
+            const baselineCop = timeSeries.cop.baseline || 3;
+            const segments = anomaly.time_segments || [];
+            const suggestions = anomaly.control_suggestions || [];
+            const relatedParams = anomaly.related_params || [];
+            
+            const chart = echarts.init(chartDom);
+            
+            // 准备数据
+            const xData = copData.map(p => p.timestamp ? p.timestamp.replace('T', ' ').substring(5, 16) : '');
+            const yData = copData.map(p => p.value || 0);
+            const fullTimestamps = copData.map(p => p.timestamp || '');
+            
+            // 构建高亮区域标记
+            const markAreas = [];
+            segments.forEach((seg, idx) => {
+                if (seg.start_time && seg.end_time) {
+                    const startIdx = fullTimestamps.findIndex(t => t >= seg.start_time);
+                    const endIdx = fullTimestamps.findIndex(t => t >= seg.end_time);
+                    
+                    if (startIdx >= 0) {
+                        markAreas.push([
+                            { 
+                                xAxis: xData[startIdx] || '',
+                                itemStyle: { color: 'rgba(244, 67, 54, 0.25)' }
+                            },
+                            { 
+                                xAxis: xData[endIdx >= 0 ? endIdx : Math.min(startIdx + 5, xData.length - 1)] || ''
+                            }
+                        ]);
+                    }
+                }
+            });
+            
+            // 构建异常点标记
+            const markPoints = [];
+            segments.forEach((seg, idx) => {
+                if (seg.start_time) {
+                    const startIdx = fullTimestamps.findIndex(t => t >= seg.start_time);
+                    if (startIdx >= 0 && startIdx < yData.length) {
+                        markPoints.push({
+                            coord: [xData[startIdx], yData[startIdx]],
+                            value: (idx + 1),
+                            itemStyle: { color: '#f44336' },
+                            label: { color: '#fff', fontSize: 10 }
+                        });
+                    }
+                }
+            });
+            
+            // 问题类型
+            const typeNames = {
+                'pressure_abnormal': '压力异常', 'temp_abnormal': '温度异常',
+                'low_cop': 'COP过低', 'high_energy': '能耗过高',
+                'cop_volatility': 'COP波动剧烈', 'oversize_operation': '大马拉小车',
+                'undersize_operation': '小马拉大车', 'large_flow_small_diff': '大流量小温差'
+            };
+            const problemType = typeNames[anomaly.anomaly_type] || anomaly.anomaly_type;
+            
+            // 计算预估优化效果
+            const avgCopDiff = segments.length > 0 ? 
+                segments.reduce((sum, s) => sum + Math.abs(s.cop_diff_from_baseline || 0), 0) / segments.length : 0;
+            const estimatedCopImprovement = Math.min(avgCopDiff * 0.6, 15); // 预估可改善60%的差距，最多15%
+            const predictedCop = baselineCop * (1 + estimatedCopImprovement / 100);
+            
+            // 计算节能电量(kWh)
+            // 异常时段总时长(小时)
+            const totalAnomalyHours = segments.reduce((sum, s) => sum + (s.duration_minutes || 0), 0) / 60;
+            // 从相关参数中获取冷负荷，如果没有则使用默认值
+            let avgCoolingLoad = 500; // 默认500kW
+            relatedParams.forEach(p => {
+                if (p.param_id === 'total_cooling' || p.param_name.includes('冷负荷')) {
+                    avgCoolingLoad = p.avg_value || 500;
+                }
+            });
+            // 异常时段平均功率 = 冷负荷 / 异常时段COP
+            const avgAnomalyCop = segments.length > 0 ? 
+                segments.reduce((sum, s) => sum + (s.segment_cop_avg || baselineCop * 0.8), 0) / segments.length : baselineCop * 0.8;
+            const avgPower = avgCoolingLoad / avgAnomalyCop;
+            // 异常时段总能耗
+            const totalAnomalyEnergy = avgPower * totalAnomalyHours;
+            // COP提升后的节能量 = 原能耗 - 新能耗 = 原能耗 × (1 - 原COP/新COP)
+            const newCop = avgAnomalyCop * (1 + estimatedCopImprovement / 100);
+            const estimatedEnergySavingKwh = totalAnomalyEnergy * (1 - avgAnomalyCop / newCop);
+            // 年化节能量（按数据周期比例推算）
+            const dataHours = copData.length * 5 / 60; // 假设5分钟间隔
+            const annualScale = 8760 / Math.max(dataHours, 1);
+            const annualEnergySavingKwh = estimatedEnergySavingKwh * annualScale;
+            
+            const option = {
+                tooltip: {
+                    trigger: 'axis',
+                    backgroundColor: 'rgba(255,255,255,0.95)',
+                    borderColor: '#ddd',
+                    borderWidth: 1,
+                    textStyle: { color: '#333' },
+                    formatter: function(params) {
+                        const idx = params[0].dataIndex;
+                        const ts = fullTimestamps[idx] || '';
+                        const cop = yData[idx] || 0;
+                        
+                        // 检查是否在异常时段内
+                        let inAnomaly = false;
+                        let segInfo = null;
+                        let segIdx = -1;
+                        segments.forEach((seg, i) => {
+                            if (ts >= seg.start_time && ts <= seg.end_time) {
+                                inAnomaly = true;
+                                segInfo = seg;
+                                segIdx = i;
+                            }
+                        });
+                        
+                        let html = '<div style="font-weight:600;margin-bottom:5px;">' + ts.replace('T', ' ').substring(0, 19) + '</div>';
+                        html += '<div style="display:flex;justify-content:space-between;"><span>系统COP:</span><strong style="color:#1976d2;">' + cop.toFixed(3) + '</strong></div>';
+                        html += '<div style="display:flex;justify-content:space-between;"><span>基线COP:</span><span>' + baselineCop.toFixed(3) + '</span></div>';
+                        
+                        if (inAnomaly && segInfo) {
+                            html += '<div style="margin-top:8px;padding-top:8px;border-top:1px solid #eee;">';
+                            html += '<div style="color:#f44336;font-weight:600;">⚠️ 异常时段 #' + (segIdx + 1) + '</div>';
+                            html += '<div style="margin-top:5px;"><strong>问题类型:</strong> ' + problemType + '</div>';
+                            
+                            // 显示判定的异常参数和依据
+                            html += '<div style="margin-top:8px;padding:8px;background:#ffebee;border-radius:5px;border-left:3px solid #f44336;">';
+                            html += '<div style="font-weight:600;color:#c62828;margin-bottom:6px;">🔍 异常判定依据</div>';
+                            
+                            // 判定参数
+                            html += '<div style="font-size:12px;"><strong>判定参数:</strong> ' + (anomaly.parameter_name || anomaly.parameter || '-') + '</div>';
+                            
+                            // 根据异常类型显示不同的判定值
+                            let displayValue = segInfo.avg_value || anomaly.avg_value || 0;
+                            let valueUnit = '';
+                            let valueDesc = '实际值';
+                            
+                            if (anomaly.anomaly_type === 'cop_volatility') {
+                                valueDesc = '波动系数CV';
+                                valueUnit = '%';
+                            } else if (anomaly.anomaly_type === 'oversize_operation') {
+                                valueDesc = '平均负载率';
+                                valueUnit = '%';
+                            } else if (anomaly.anomaly_type === 'undersize_operation') {
+                                valueDesc = '平均负载率';
+                                valueUnit = '%';
+                            } else if (anomaly.anomaly_type === 'large_flow_small_diff') {
+                                valueDesc = '冷冻水温差';
+                                valueUnit = '°C';
+                            } else if (anomaly.anomaly_type === 'low_cop') {
+                                valueDesc = 'COP值';
+                                valueUnit = '';
+                            }
+                            
+                            html += '<div style="font-size:12px;margin-top:3px;"><strong>' + valueDesc + ':</strong> ' + 
+                                    '<span style="color:#f44336;font-weight:600;font-size:14px;">' + displayValue.toFixed(2) + valueUnit + '</span></div>';
+                            html += '<div style="font-size:12px;margin-top:3px;"><strong>正常范围:</strong> ' + 
+                                    '<span style="color:#4caf50;">' + (anomaly.expected_range || '-') + '</span></div>';
+                            
+                            // 影响说明
+                            if (anomaly.impact_description) {
+                                html += '<div style="font-size:11px;color:#666;margin-top:6px;padding-top:6px;border-top:1px dashed #ffcdd2;font-style:italic;">💡 ' + anomaly.impact_description + '</div>';
+                            }
+                            html += '</div>';
+                            
+                            html += '<div style="margin-top:8px;"><strong>时段COP:</strong> ' + (segInfo.segment_cop_avg || 0).toFixed(3) + 
+                                    ' <span style="color:' + (segInfo.cop_diff_from_baseline >= 0 ? '#4caf50' : '#f44336') + ';">(' + 
+                                    (segInfo.cop_diff_from_baseline >= 0 ? '+' : '') + (segInfo.cop_diff_from_baseline || 0).toFixed(1) + '%)</span></div>';
+                            
+                            // 显示相关采集参数值
+                            if (relatedParams.length > 0) {
+                                html += '<div style="margin-top:8px;padding-top:5px;border-top:1px dashed #ddd;"><strong>相关参数:</strong></div>';
+                                relatedParams.slice(0, 3).forEach(p => {
+                                    html += '<div style="font-size:11px;color:#666;">• ' + p.param_name + ': ' + p.avg_value + ' ' + p.unit + 
+                                            ' <span style="color:#888;">(范围: ' + p.min_value + '~' + p.max_value + ')</span></div>';
+                                });
+                            }
+                            
+                            // 显示优化建议
+                            if (suggestions.length > 0) {
+                                html += '<div style="margin-top:8px;padding-top:5px;border-top:1px dashed #ddd;color:#1976d2;"><strong>优化建议:</strong></div>';
+                                suggestions.slice(0, 2).forEach(s => {
+                                    const dirIcon = s.adjustment_direction === '上调' ? '↑' : '↓';
+                                    html += '<div style="font-size:11px;">• ' + s.control_param_name + ': <strong>' + dirIcon + '</strong> ';
+                                    html += s.current_value + '→' + s.suggested_value + ' ' + s.unit + '</div>';
+                                });
+                            }
+                            
+                            // 预估改善效果
+                            html += '<div style="margin-top:8px;padding:8px;background:#e8f5e9;border-radius:5px;">';
+                            html += '<div style="color:#2e7d32;font-weight:600;">预估优化效果:</div>';
+                            html += '<div style="font-size:11px;">COP提升: +' + estimatedCopImprovement.toFixed(1) + '%</div>';
+                            html += '<div style="font-size:11px;">预测COP: ' + predictedCop.toFixed(3) + '</div>';
+                            html += '<div style="font-size:11px;">异常时段节能: ' + estimatedEnergySavingKwh.toFixed(1) + ' kWh</div>';
+                            html += '<div style="font-size:11px;">年化节能: ' + (annualEnergySavingKwh/1000).toFixed(2) + ' MWh</div>';
+                            html += '</div>';
+                        }
+                        
+                        return html;
+                    }
+                },
+                grid: { left: '3%', right: '4%', bottom: '18%', top: '12%', containLabel: true },
+                dataZoom: [
+                    { type: 'inside', start: 0, end: 100 },
+                    { type: 'slider', start: 0, end: 100, height: 20, bottom: 5 }
+                ],
+                xAxis: {
+                    type: 'category',
+                    data: xData,
+                    axisLabel: { fontSize: 10, rotate: 30, interval: Math.floor(xData.length / 12) }
+                },
+                yAxis: {
+                    type: 'value',
+                    name: 'COP',
+                    axisLabel: { fontSize: 10 },
+                    min: function(value) { return Math.max(0, value.min - 0.3); }
+                },
+                series: [{
+                    name: '系统COP',
+                    type: 'line',
+                    data: yData,
+                    smooth: true,
+                    symbol: 'none',
+                    lineStyle: { color: '#1976d2', width: 2 },
+                    areaStyle: { 
+                        color: {
+                            type: 'linear', x: 0, y: 0, x2: 0, y2: 1,
+                            colorStops: [
+                                { offset: 0, color: 'rgba(25, 118, 210, 0.3)' },
+                                { offset: 1, color: 'rgba(25, 118, 210, 0.05)' }
+                            ]
+                        }
+                    },
+                    markArea: {
+                        silent: false,
+                        data: markAreas
+                    },
+                    markPoint: {
+                        symbol: 'pin',
+                        symbolSize: 35,
+                        data: markPoints
+                    },
+                    markLine: {
+                        silent: true,
+                        symbol: 'none',
+                        lineStyle: { color: '#ff9800', type: 'dashed', width: 1 },
+                        data: [
+                            { yAxis: baselineCop, label: { formatter: '基线COP: ' + baselineCop.toFixed(2), position: 'end', fontSize: 10 } }
+                        ]
+                    }
+                }]
+            };
+            
+            chart.setOption(option);
+            
+            // 添加信息面板
+            const infoPanel = document.createElement('div');
+            infoPanel.style.cssText = 'display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin-top:15px;padding:15px;background:#f8f9fa;border-radius:10px;';
+            infoPanel.innerHTML = 
+                '<div style="text-align:center;padding:10px;background:#fff;border-radius:8px;box-shadow:0 1px 3px rgba(0,0,0,0.1);">' +
+                    '<div style="font-size:11px;color:#888;">问题类型</div>' +
+                    '<div style="font-size:13px;font-weight:600;color:#f44336;">' + problemType + '</div>' +
+                '</div>' +
+                '<div style="text-align:center;padding:10px;background:#fff;border-radius:8px;box-shadow:0 1px 3px rgba(0,0,0,0.1);">' +
+                    '<div style="font-size:11px;color:#888;">异常时长</div>' +
+                    '<div style="font-size:13px;font-weight:600;color:#1976d2;">' + totalAnomalyHours.toFixed(1) + ' 小时</div>' +
+                '</div>' +
+                '<div style="text-align:center;padding:10px;background:#e8f5e9;border-radius:8px;">' +
+                    '<div style="font-size:11px;color:#666;">预估COP提升</div>' +
+                    '<div style="font-size:13px;font-weight:bold;color:#2e7d32;">+' + estimatedCopImprovement.toFixed(1) + '%</div>' +
+                '</div>' +
+                '<div style="text-align:center;padding:10px;background:#e8f5e9;border-radius:8px;">' +
+                    '<div style="font-size:11px;color:#666;">异常时段节能</div>' +
+                    '<div style="font-size:13px;font-weight:bold;color:#2e7d32;">' + estimatedEnergySavingKwh.toFixed(1) + ' kWh</div>' +
+                '</div>' +
+                '<div style="text-align:center;padding:10px;background:#c8e6c9;border-radius:8px;">' +
+                    '<div style="font-size:11px;color:#666;">年化节能量</div>' +
+                    '<div style="font-size:13px;font-weight:bold;color:#1b5e20;">' + (annualEnergySavingKwh/1000).toFixed(2) + ' MWh</div>' +
+                '</div>';
+            chartDom.parentNode.insertBefore(infoPanel, chartDom.nextSibling);
         }
         
         function closeAnomalyModal() {
