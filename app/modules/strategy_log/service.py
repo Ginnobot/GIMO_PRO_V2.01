@@ -3,6 +3,7 @@
 """
 
 import asyncio
+import hashlib
 import json
 import os
 from typing import List, Dict, Any, Optional
@@ -61,7 +62,10 @@ class StrategyLogService:
             "last_message_time": None,
             "errors": 0,
             "total_records_ever": 0,
+            "duplicates_skipped": 0,
         }
+        self._seen_fingerprints: set = set()
+        self._last_connect_error: str = ""  # 最后连接失败原因
 
         self._ensure_data_dir()
         self._load_persisted_data()
@@ -88,8 +92,11 @@ class StrategyLogService:
                     records = json.load(f)
                 with self._lock:
                     for record in records:
-                        self._records.append(record)
-                logger.info(f"策略日志：从文件加载了 {len(records)} 条历史记录")
+                        fp = self._compute_dedup_fingerprint(record)
+                        if fp not in self._seen_fingerprints:
+                            self._seen_fingerprints.add(fp)
+                            self._records.append(record)
+                logger.info(f"策略日志：从文件加载了 {len(self._records)} 条历史记录")
             except Exception as e:
                 logger.error(f"加载策略日志记录失败: {e}")
 
@@ -163,6 +170,7 @@ class StrategyLogService:
             **self._stats,
             "record_count": len(self._records),
             "is_connected": self._connected,
+            "last_connect_error": self._last_connect_error,
             "config": self._config,
             "auto_connect": self._config.get("auto_connect", False),
         }
@@ -195,10 +203,35 @@ class StrategyLogService:
                             result.append((item, {**ctx, "optimizer_name": opt_name}))
         return result
 
+    def _compute_dedup_fingerprint(self, record: Dict[str, Any]) -> str:
+        """计算记录的去重指纹，用于识别重复消息。基于 opt_timestamp、site、scenario、rank、system_control 等核心字段"""
+        core = {
+            "opt_timestamp": record.get("opt_timestamp"),
+            "site": record.get("site"),
+            "scenario": record.get("scenario"),
+            "rank": record.get("rank"),
+            "system_control": record.get("system_control"),
+            "start_stop_strategy": record.get("start_stop_strategy"),
+            "input_timestamp": record.get("input_timestamp"),
+            "optimizer_name": record.get("optimizer_name"),
+        }
+        s = json.dumps(core, sort_keys=True, ensure_ascii=False)
+        return hashlib.sha256(s.encode("utf-8")).hexdigest()
+
+    def _trim_seen_fingerprints(self):
+        """当去重集合过大时，从当前记录重建以限制内存"""
+        if len(self._seen_fingerprints) <= self.MAX_RECORDS * 2:
+            return
+        with self._lock:
+            self._seen_fingerprints = {
+                self._compute_dedup_fingerprint(r) for r in self._records
+            }
+        logger.debug(f"策略日志：去重指纹集已收缩至 {len(self._seen_fingerprints)} 条")
+
     def _flatten_parameter_item(
         self, item: Dict, receive_time: str, topic: str, row_index: int, ctx: Dict = None
     ) -> Dict[str, Any]:
-        """将 parameter_only 单条数据展平为表格行（符合 modlresult.json 格式）"""
+        """将 parameter_only 单条数据展平为表格行（符合 modlresult.json 格式），并保留原始嵌套结构供树状展示"""
         ctx = ctx or {}
         row = {
             "_row_index": row_index,
@@ -233,6 +266,8 @@ class StrategyLogService:
             row["start_stop_strategy"] = json.dumps(start_stop, ensure_ascii=False)
         else:
             row["start_stop_strategy"] = start_stop
+        row["_raw_item"] = item
+        row["_receive_ctx"] = ctx
         return row
 
     async def connect(
@@ -249,14 +284,19 @@ class StrategyLogService:
             await self.disconnect()
 
         self._config["broker_host"] = broker_host or self.DEFAULT_BROKER
-        self._config["broker_port"] = broker_port or self.DEFAULT_PORT
+        self._config["broker_port"] = int(broker_port or self.DEFAULT_PORT)
         self._config["topic"] = topic or self.DEFAULT_TOPIC
+        self._last_connect_error = ""
+
+        # 每次连接使用新 client_id，避免旧会话残留导致连接失败
+        self._config["client_id"] = f"gimo_strategy_{generate_id('mqtt')[:8]}"
 
         try:
             self._loop = asyncio.get_event_loop()
             self._client = mqtt.Client(
                 client_id=self._config["client_id"],
                 clean_session=True,
+                protocol=mqtt.MQTTv311,
             )
             self._client.on_connect = self._on_connect
             self._client.on_disconnect = self._on_disconnect
@@ -271,9 +311,12 @@ class StrategyLogService:
             self._client.loop_start()
             self._running = True
 
-            for _ in range(100):
+            # 等待连接结果，最多 12 秒
+            for _ in range(120):
                 if self._connected:
                     break
+                if self._last_connect_error:
+                    break  # 已有明确错误（如 rc!=0）
                 await asyncio.sleep(0.1)
 
             if self._connected:
@@ -282,11 +325,33 @@ class StrategyLogService:
                 logger.info(f"策略日志：MQTT连接成功，已订阅 {self._config['topic']}")
                 return True
             else:
-                logger.error("策略日志：MQTT连接超时")
+                err = self._last_connect_error or "连接超时，请检查网络或 Broker 是否可达"
+                self._last_connect_error = err
+                logger.error(f"策略日志：MQTT连接失败 - {err}")
+                # 清理未成功的连接
+                self._running = False
+                if self._client:
+                    try:
+                        self._client.loop_stop()
+                        self._client.disconnect()
+                    except Exception:
+                        pass
+                    self._client = None
+                self._connected = False
                 return False
         except Exception as e:
+            self._last_connect_error = str(e)
             logger.error(f"策略日志连接失败: {e}")
             self._stats["errors"] += 1
+            self._running = False
+            if self._client:
+                try:
+                    self._client.loop_stop()
+                    self._client.disconnect()
+                except Exception:
+                    pass
+                self._client = None
+            self._connected = False
             return False
 
     async def disconnect(self):
@@ -300,6 +365,17 @@ class StrategyLogService:
         self._connected = False
         logger.info("策略日志：MQTT已断开")
 
+    def _rc_to_message(self, rc: int) -> str:
+        """将 MQTT rc 转为可读说明"""
+        msgs = {
+            1: "协议版本不正确",
+            2: "客户端 ID 非法",
+            3: "服务器不可用",
+            4: "用户名或密码错误",
+            5: "未授权",
+        }
+        return msgs.get(rc, f"错误码 rc={rc}")
+
     def _on_connect(self, client, userdata, flags, rc):
         if rc == 0:
             self._connected = True
@@ -307,7 +383,8 @@ class StrategyLogService:
             logger.info(f"策略日志：已订阅 {self._config['topic']}")
         else:
             self._connected = False
-            logger.error(f"策略日志：MQTT连接失败 rc={rc}")
+            self._last_connect_error = self._rc_to_message(rc)
+            logger.error(f"策略日志：MQTT连接失败 rc={rc} - {self._last_connect_error}")
 
     def _on_disconnect(self, client, userdata, rc):
         self._connected = False
@@ -334,15 +411,24 @@ class StrategyLogService:
                 return
 
             base_index = self._stats["total_records_ever"]
+            added = 0
             with self._lock:
                 for i, (item, ctx) in enumerate(items_with_ctx):
                     record = self._flatten_parameter_item(
-                        item, receive_time, msg.topic, base_index + i + 1, ctx
+                        item, receive_time, msg.topic, base_index + added + 1, ctx
                     )
+                    fp = self._compute_dedup_fingerprint(record)
+                    if fp in self._seen_fingerprints:
+                        self._stats["duplicates_skipped"] += 1
+                        continue
+                    self._seen_fingerprints.add(fp)
                     self._records.append(record)
                     self._stats["total_records_ever"] += 1
+                    added += 1
+                self._trim_seen_fingerprints()
 
-            self._save_counter += 1
+            if added > 0:
+                self._save_counter += 1
             if self._save_counter >= self._save_interval:
                 self._save_counter = 0
                 self._save_records()
@@ -377,7 +463,9 @@ class StrategyLogService:
     def clear_records(self):
         with self._lock:
             self._records.clear()
+            self._seen_fingerprints.clear()
         self._stats["messages_received"] = 0
+        self._stats["duplicates_skipped"] = 0
         self._stats["bytes_received"] = 0
         self._stats["total_records_ever"] = 0
         self._save_counter = 0

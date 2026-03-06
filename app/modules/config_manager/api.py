@@ -32,6 +32,12 @@ async def get_config():
     return BaseResponse.success(config_manager_service.get_config())
 
 
+@router.get("/storage-mode")
+async def get_storage_mode():
+    """获取当前存储模式：db | file"""
+    return BaseResponse.success({"storage_mode": config_manager_service.get_storage_mode()})
+
+
 @router.get("/list/{category}")
 async def get_list(category: str):
     """获取某类对象列表"""
@@ -56,7 +62,7 @@ async def add_item(category: str, enabled: bool = Query(True), body: Optional[Di
     if category not in ["systems", "line", "devices", "param", "scenarios"]:
         raise HTTPException(400, "无效分类")
     data = body if body is not None else {}
-    idx = config_manager_service.add_item(category, data, enabled)
+    idx = await config_manager_service.add_item(category, data, enabled)
     return BaseResponse.success({"index": idx}, "添加成功")
 
 
@@ -65,7 +71,7 @@ async def update_item(category: str, index: int, body: Dict[str, Any] = Body(...
     """更新对象 body: {data: {...}, enabled?: bool}"""
     data = body.get("data", body)
     enabled = body.get("enabled")
-    ok = config_manager_service.update_item(category, index, data, enabled)
+    ok = await config_manager_service.update_item(category, index, data, enabled)
     if not ok:
         raise HTTPException(404, "对象不存在")
     return BaseResponse.success(None, "更新成功")
@@ -74,7 +80,7 @@ async def update_item(category: str, index: int, body: Dict[str, Any] = Body(...
 @router.delete("/delete/{category}/{index}")
 async def delete_item(category: str, index: int):
     """删除对象"""
-    ok = config_manager_service.delete_item(category, index)
+    ok = await config_manager_service.delete_item(category, index)
     if not ok:
         raise HTTPException(404, "对象不存在")
     return BaseResponse.success(None, "删除成功")
@@ -83,7 +89,7 @@ async def delete_item(category: str, index: int):
 @router.post("/enable/{category}/{index}")
 async def set_enabled(category: str, index: int, enabled: bool = Query(...)):
     """设置启用/停用"""
-    ok = config_manager_service.set_enabled(category, index, enabled)
+    ok = await config_manager_service.set_enabled(category, index, enabled)
     if not ok:
         raise HTTPException(404, "对象不存在")
     return BaseResponse.success({"enabled": enabled}, "操作成功")
@@ -101,7 +107,7 @@ async def batch_upload(file: UploadFile = File(..., description="JSON 配置文�
         text = content.decode("utf-8")
     except UnicodeDecodeError:
         text = content.decode("gbk", errors="ignore")
-    result = config_manager_service.batch_upload(text)
+    result = await config_manager_service.batch_upload(text)
     if not result.get("success"):
         raise HTTPException(400, result.get("error", "解析失败"))
     return BaseResponse.success(result, "上传成功")
@@ -111,7 +117,7 @@ async def batch_upload(file: UploadFile = File(..., description="JSON 配置文�
 async def batch_upload_raw(body: Dict[str, Any] = Body(default=None)):
     """批量上传（JSON body: {"content": "..."}）"""
     content = (body or {}).get("content", "") or ""
-    result = config_manager_service.batch_upload(content)
+    result = await config_manager_service.batch_upload(content)
     if not result.get("success"):
         raise HTTPException(400, result.get("error", "解析失败"))
     return BaseResponse.success(result, "上传成功")
@@ -281,6 +287,16 @@ def _get_config_manager_html() -> str:
                 </div>
             </div>
             <div class="tab-content" id="tab-param">
+                <div id="param-space-tabs" class="param-space-tabs" style="display:flex;gap:4px;margin-bottom:12px;">
+                    <div class="tab active" data-param-space="state" style="padding:8px 16px;cursor:pointer;border-radius:6px;background:#fff;color:#1976d2;font-weight:500;">状态空间</div>
+                    <div class="tab" data-param-space="action" style="padding:8px 16px;cursor:pointer;border-radius:6px;background:transparent;color:#555;">动作空间</div>
+                </div>
+                <div id="param-state-subtabs" class="param-state-subtabs" style="display:flex;gap:4px;margin-bottom:12px;">
+                    <div class="sub-tab active" data-param-state="direct" style="padding:6px 14px;cursor:pointer;border-radius:6px;font-size:13px;background:#e3f2fd;color:#1976d2;">直采状态</div>
+                    <div class="sub-tab" data-param-state="derived" style="padding:6px 14px;cursor:pointer;border-radius:6px;font-size:13px;background:transparent;color:#666;">衍生状态</div>
+                    <span style="margin-left:12px;font-size:12px;color:#888;">衍生状态：由直采参数或其它衍生参数通过公式实时计算</span>
+                </div>
+                <div id="param-action-hint" style="display:none;margin-bottom:12px;font-size:12px;color:#888;">动作空间：控制执行参数（如设定值）</div>
                 <div class="toolbar">
                     <button type="button" class="btn btn-primary btn-add" data-cat="param">新增</button>
                     <span id="count-param"></span>
@@ -292,7 +308,7 @@ def _get_config_manager_html() -> str:
                     <button type="button" class="btn btn-secondary" id="paramFilterClear">清空筛选</button>
                 </div>
                 <div style="overflow-x:auto;">
-                    <table id="table-param"><thead><tr><th width="80">启用</th><th>ID</th><th>名称</th><th>归属</th><th>tagid</th><th width="120">操作</th></tr></thead><tbody></tbody></table>
+                    <table id="table-param"><thead><tr><th width="80">启用</th><th>ID</th><th>名称</th><th>归属</th><th>tagid</th><th id="param-table-extra-header" width="180"><span id="param-extra-header-text">计算公式</span></th><th width="120">操作</th></tr></thead><tbody></tbody></table>
                 </div>
             </div>
             </div>
@@ -335,6 +351,32 @@ def _get_config_manager_html() -> str:
             <div id="formParam" class="edit-form-panel">
                 <div class="form-row">
                     <div class="form-group">
+                        <label>空间类型</label>
+                        <select id="formParamSpace">
+                            <option value="state">状态空间</option>
+                            <option value="action">动作空间</option>
+                        </select>
+                    </div>
+                    <div class="form-group" id="formStateTypeGroup">
+                        <label>状态类型</label>
+                        <select id="formStateType">
+                            <option value="direct">直采状态</option>
+                            <option value="derived">衍生状态</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>参数协议 <span class="required">*</span></label>
+                        <select id="formProtocol"><option value="">请选择参数协议</option></select>
+                    </div>
+                    <div class="form-group">
+                        <label>tagid（参数协议中的参数选项）</label>
+                        <select id="formTagid"><option value="">请先选择参数协议</option></select>
+                    </div>
+                </div>
+                <div class="form-row">
+                    <div class="form-group">
                         <label>ID</label>
                         <input type="text" id="formParamId" placeholder="如 Sys_CtrlMode">
                     </div>
@@ -348,9 +390,17 @@ def _get_config_manager_html() -> str:
                         <label>归属 <span class="required">*</span></label>
                         <select id="formBelongto" required><option value="">请选择</option></select>
                     </div>
+                </div>
+                <div class="form-row" id="formActionIdRow" style="display:none;">
                     <div class="form-group">
-                        <label>tagid</label>
-                        <input type="text" id="formTagid" placeholder="如 SITE_P_S_MODEL">
+                        <label>actionid（动作空间）</label>
+                        <input type="text" id="formActionId" placeholder="如 CHLR01_Ctrl_OutletTemp_AI_Set">
+                    </div>
+                </div>
+                <div class="form-row" id="formFormulaRow" style="display:none;">
+                    <div class="form-group" style="flex:1;">
+                        <label>计算公式 / 依赖参数</label>
+                        <input type="text" id="formFormula" placeholder="如 param_a + param_b 或 source_params: [id1, id2]">
                     </div>
                 </div>
             </div>
@@ -393,13 +443,22 @@ def _get_config_manager_html() -> str:
         var currentCategory = 'systems';
         var editingIndex = -1;
         var _paramAllItems = [];
+        var currentParamSpace = 'state';
+        var currentParamStateType = 'direct';
         var API_BASE = (function(){ var p = window.location.pathname; return p.replace(/\\/?$/, '') || '/api/v1/config-manager'; })();
+        var PROTOCOL_API = '/api/v1/param-protocol';
+
+        function getParamSpace(d) { if (!d) return 'state'; if (d.actionid) return 'action'; return d.param_space || 'state'; }
+        function getStateType(d) { if (!d) return 'direct'; if (d.formula || (d.source_params && d.source_params.length)) return 'derived'; return d.state_type || 'direct'; }
 
         function applyParamFilter() {
             var search = (document.getElementById('paramSearch') && document.getElementById('paramSearch').value || '').trim().toLowerCase();
             var enabledFilter = (document.getElementById('paramFilterEnabled') && document.getElementById('paramFilterEnabled').value) || '';
             var belongtoFilter = (document.getElementById('paramFilterBelongto') && document.getElementById('paramFilterBelongto').value) || '';
             var filtered = _paramAllItems.filter(function(it) {
+                var d = it.data || {};
+                if (getParamSpace(d) !== currentParamSpace) return false;
+                if (currentParamSpace === 'state' && getStateType(d) !== currentParamStateType) return false;
                 if (enabledFilter === 'true' && !it.enabled) return false;
                 if (enabledFilter === 'false' && it.enabled) return false;
                 if (belongtoFilter) {
@@ -419,6 +478,9 @@ def _get_config_manager_html() -> str:
             if (!tbody) return;
             tbody.innerHTML = '';
             var keys = ['id','name','belongto','tagid'];
+            var showFormula = currentParamSpace === 'state' && currentParamStateType === 'derived';
+            var extraText = document.getElementById('param-extra-header-text');
+            if (extraText) extraText.textContent = currentParamSpace === 'action' ? 'actionid' : '计算公式';
             filtered.forEach(function(it) {
                 var tr = document.createElement('tr');
                 if (!it.enabled) tr.style.opacity = '0.6';
@@ -428,6 +490,10 @@ def _get_config_manager_html() -> str:
                     var val = it.data && it.data[k];
                     rowHtml += '<td>' + (val != null && val !== '' ? (''+val).replace(/</g,'&lt;') : '-') + '</td>';
                 });
+                var extraVal = currentParamSpace === 'action' ? (it.data && it.data.actionid) || '-'
+                    : (it.data && (it.data.formula || (it.data.source_params ? JSON.stringify(it.data.source_params) : ''))) || '-';
+                var extraStr = (typeof extraVal === 'string' ? extraVal : JSON.stringify(extraVal));
+                rowHtml += '<td title="' + extraStr.replace(/"/g,'&quot;') + '">' + (extraStr !== '-' ? (''+extraStr).replace(/</g,'&lt;').substring(0,50) + (extraStr.length > 50 ? '...' : '') : '-') + '</td>';
                 rowHtml += '<td class="actions"><button type="button" class="btn btn-secondary btn-edit" style="padding:4px 8px;font-size:12px;" data-cat="param" data-idx="' + it.index + '">编辑</button><button type="button" class="btn btn-danger btn-del" style="padding:4px 8px;font-size:12px;" data-cat="param" data-idx="' + it.index + '">删除</button></td>';
                 tr.innerHTML = rowHtml;
                 tbody.appendChild(tr);
@@ -464,6 +530,18 @@ def _get_config_manager_html() -> str:
             if (paramFilterEnabled) paramFilterEnabled.addEventListener('change', function() { if (currentCategory === 'param') applyParamFilter(); });
             var paramFilterBelongto = document.getElementById('paramFilterBelongto');
             if (paramFilterBelongto) paramFilterBelongto.addEventListener('change', function() { if (currentCategory === 'param') applyParamFilter(); });
+            var formParamSpace = document.getElementById('formParamSpace');
+            if (formParamSpace) formParamSpace.addEventListener('change', function() { updateParamFormVisibility(); onProtocolOrSpaceChange(); });
+            var formStateType = document.getElementById('formStateType');
+            if (formStateType) formStateType.addEventListener('change', updateParamFormVisibility);
+            var formProtocol = document.getElementById('formProtocol');
+            if (formProtocol) formProtocol.addEventListener('change', onProtocolOrSpaceChange);
+            async function onProtocolOrSpaceChange() {
+                var pid = document.getElementById('formProtocol') && document.getElementById('formProtocol').value || '';
+                var space = document.getElementById('formParamSpace') && document.getElementById('formParamSpace').value || 'state';
+                var curTagid = document.getElementById('formTagid') && document.getElementById('formTagid').value || '';
+                await populateFormTagidSelect(pid, space, curTagid);
+            }
             var paramFilterClear = document.getElementById('paramFilterClear');
             if (paramFilterClear) paramFilterClear.addEventListener('click', function() {
                 var ps = document.getElementById('paramSearch'); if (ps) ps.value = '';
@@ -480,6 +558,26 @@ def _get_config_manager_html() -> str:
                     if (mainTab && mainTab.dataset.main) { switchMainTab(mainTab.dataset.main); return; }
                     var subTab = e.target.closest('.sub-tab');
                     if (subTab && subTab.dataset.cat) { switchSubTab(subTab.dataset.cat); return; }
+                    var paramSpaceTab = e.target.closest('.tab[data-param-space]');
+                    if (paramSpaceTab && paramSpaceTab.dataset.paramSpace && currentCategory === 'param') {
+                        currentParamSpace = paramSpaceTab.dataset.paramSpace;
+                        document.querySelectorAll('#param-space-tabs .tab').forEach(function(t){ t.classList.remove('active'); t.style.background='transparent'; t.style.color='#555'; });
+                        paramSpaceTab.classList.add('active'); paramSpaceTab.style.background='#fff'; paramSpaceTab.style.color='#1976d2';
+                        var subEl = document.getElementById('param-state-subtabs');
+                        var hintEl = document.getElementById('param-action-hint');
+                        if (subEl) subEl.style.display = currentParamSpace === 'state' ? 'flex' : 'none';
+                        if (hintEl) hintEl.style.display = currentParamSpace === 'action' ? 'block' : 'none';
+                        applyParamFilter();
+                        return;
+                    }
+                    var paramStateTab = e.target.closest('.sub-tab[data-param-state]');
+                    if (paramStateTab && paramStateTab.dataset.paramState && currentCategory === 'param') {
+                        currentParamStateType = paramStateTab.dataset.paramState;
+                        document.querySelectorAll('#param-state-subtabs .sub-tab').forEach(function(t){ t.classList.remove('active'); t.style.background='transparent'; t.style.color='#666'; });
+                        paramStateTab.classList.add('active'); paramStateTab.style.background='#e3f2fd'; paramStateTab.style.color='#1976d2';
+                        applyParamFilter();
+                        return;
+                    }
                     var editBtn = e.target.closest('.btn-edit');
                     if (editBtn && editBtn.dataset.cat !== undefined) { editItem(editBtn.dataset.cat, parseInt(editBtn.dataset.idx,10)); return; }
                     var delBtn = e.target.closest('.btn-del');
@@ -573,12 +671,18 @@ def _get_config_manager_html() -> str:
         }
         function switchSubTab(cat) {
             currentCategory = cat;
-            document.querySelectorAll('.sub-tab').forEach(function(t){ t.classList.remove('active'); });
+            document.querySelectorAll('.sub-tab[data-cat]').forEach(function(t){ t.classList.remove('active'); });
             var st = document.querySelector('.sub-tab[data-cat="' + cat + '"]');
             if (st) st.classList.add('active');
             document.querySelectorAll('#resources-panel .tab-content').forEach(function(c){ c.classList.remove('active'); });
             var tc = document.getElementById('tab-' + cat);
             if (tc) tc.classList.add('active');
+            if (cat === 'param') {
+                var subEl = document.getElementById('param-state-subtabs');
+                var hintEl = document.getElementById('param-action-hint');
+                if (subEl) subEl.style.display = currentParamSpace === 'state' ? 'flex' : 'none';
+                if (hintEl) hintEl.style.display = currentParamSpace === 'action' ? 'block' : 'none';
+            }
             loadList(cat);
         }
         function switchTab(cat) {
@@ -755,6 +859,16 @@ def _get_config_manager_html() -> str:
             }
         }
 
+        function updateParamFormVisibility() {
+            var space = document.getElementById('formParamSpace') && document.getElementById('formParamSpace').value || 'state';
+            var st = document.getElementById('formStateType') && document.getElementById('formStateType').value || 'direct';
+            var stateGroup = document.getElementById('formStateTypeGroup');
+            var actionRow = document.getElementById('formActionIdRow');
+            var formulaRow = document.getElementById('formFormulaRow');
+            if (stateGroup) stateGroup.style.display = space === 'state' ? '' : 'none';
+            if (actionRow) actionRow.style.display = space === 'action' ? '' : 'none';
+            if (formulaRow) formulaRow.style.display = (space === 'state' && st === 'derived') ? '' : 'none';
+        }
         function showFormPanel(panelId) {
             document.querySelectorAll('.edit-form-panel').forEach(function(p){ p.classList.remove('active'); });
             var p = document.getElementById(panelId);
@@ -965,15 +1079,81 @@ def _get_config_manager_html() -> str:
                 sel.value = selectedValue || '';
             } catch (e) { console.error('加载归属选项失败:', e); }
         }
+        async function populateFormProtocolSelect(selectedValue) {
+            var sel = document.getElementById('formProtocol');
+            if (!sel) return;
+            sel.innerHTML = '<option value="">请选择参数协议</option>';
+            try {
+                var r = await fetch(PROTOCOL_API + '/protocols');
+                if (r.ok) {
+                    var j = await r.json();
+                    var items = j.data && j.data.items || [];
+                    items.forEach(function(it) {
+                        var opt = document.createElement('option');
+                        opt.value = it.id;
+                        opt.textContent = (it.name || '') + ' (id:' + it.id + ')';
+                        sel.appendChild(opt);
+                    });
+                }
+                sel.value = selectedValue || '';
+            } catch (e) { console.error('加载参数协议失败:', e); }
+        }
+        async function populateFormTagidSelect(protocolId, space, selectedTagid) {
+            var sel = document.getElementById('formTagid');
+            if (!sel) return;
+            sel.innerHTML = '<option value="">' + (protocolId ? '请选择' : '请先选择参数协议') + '</option>';
+            if (!protocolId) {
+                if (selectedTagid) {
+                    var opt = document.createElement('option');
+                    opt.value = selectedTagid;
+                    opt.textContent = selectedTagid + ' (当前)';
+                    sel.appendChild(opt);
+                    sel.value = selectedTagid;
+                }
+                return;
+            }
+            try {
+                var r = await fetch(PROTOCOL_API + '/protocols/' + protocolId);
+                if (!r.ok) return;
+                var j = await r.json();
+                var params = j.data && j.data.paramModels || [];
+                var needCategory = space === 'state' ? 'property' : 'action';
+                var seen = {};
+                params.forEach(function(p) {
+                    var cat = (p.category || 'property').toLowerCase();
+                    if (cat !== needCategory) return;
+                    var tid = p.tagid || '';
+                    if (!tid || seen[tid]) return;
+                    seen[tid] = 1;
+                    var opt = document.createElement('option');
+                    opt.value = tid;
+                    opt.textContent = tid + (p.name ? ' - ' + p.name : '');
+                    sel.appendChild(opt);
+                });
+                if (selectedTagid && !seen[selectedTagid]) {
+                    var opt = document.createElement('option');
+                    opt.value = selectedTagid;
+                    opt.textContent = selectedTagid + ' (当前)';
+                    sel.appendChild(opt);
+                }
+                sel.value = selectedTagid || '';
+            } catch (e) { console.error('加载tagid选项失败:', e); }
+        }
         async function addItem(cat) {
             editingIndex = -1;
             document.getElementById('modalTitle').textContent = '新增 ' + ({ systems:'系统', line:'管路', devices:'设备', param:'参数', scenarios:'场景' }[cat] || cat);
             if (cat === 'param') {
                 showFormPanel('formParam');
+                document.getElementById('formParamSpace').value = 'state';
+                document.getElementById('formStateType').value = 'direct';
                 document.getElementById('formParamId').value = '';
                 document.getElementById('formParamName').value = '';
+                await populateFormProtocolSelect('');
+                await populateFormTagidSelect('', 'state', '');
                 await populateFormBelongtoSelect('');
-                document.getElementById('formTagid').value = '';
+                document.getElementById('formActionId').value = '';
+                document.getElementById('formFormula').value = '';
+                updateParamFormVisibility();
             } else if (cat === 'scenarios') {
                 showFormPanel('formScenario');
                 document.getElementById('formScenarioId').value = '0';
@@ -996,10 +1176,16 @@ def _get_config_manager_html() -> str:
             document.getElementById('modalTitle').textContent = '编辑';
             if (cat === 'param') {
                 showFormPanel('formParam');
+                document.getElementById('formParamSpace').value = getParamSpace(it.data) || 'state';
+                document.getElementById('formStateType').value = getStateType(it.data) || 'direct';
                 document.getElementById('formParamId').value = it.data.id || '';
                 document.getElementById('formParamName').value = it.data.name || '';
+                await populateFormProtocolSelect(it.data.protocol_id || '');
+                await populateFormTagidSelect(it.data.protocol_id || '', getParamSpace(it.data) || 'state', it.data.tagid || '');
                 await populateFormBelongtoSelect(it.data.belongto || '');
-                document.getElementById('formTagid').value = it.data.tagid || '';
+                document.getElementById('formActionId').value = it.data.actionid || '';
+                document.getElementById('formFormula').value = it.data.formula || (it.data.source_params ? JSON.stringify(it.data.source_params) : '');
+                updateParamFormVisibility();
             } else if (cat === 'scenarios') {
                 showFormPanel('formScenario');
                 document.getElementById('formScenarioId').value = it.data.id ?? it.index ?? 0;
@@ -1027,8 +1213,21 @@ def _get_config_manager_html() -> str:
                     id: document.getElementById('formParamId').value.trim(),
                     name: document.getElementById('formParamName').value.trim(),
                     belongto: document.getElementById('formBelongto').value.trim(),
-                    tagid: document.getElementById('formTagid').value.trim()
+                    tagid: document.getElementById('formTagid').value.trim(),
+                    param_space: document.getElementById('formParamSpace').value || 'state',
+                    state_type: document.getElementById('formStateType').value || 'direct'
                 };
+                if (data.param_space === 'action') {
+                    var aid = document.getElementById('formActionId').value.trim();
+                    if (aid) data.actionid = aid;
+                }
+                if (data.param_space === 'state' && data.state_type === 'derived') {
+                    var f = document.getElementById('formFormula').value.trim();
+                    if (f) {
+                        if (f.startsWith('[')) try { data.source_params = JSON.parse(f); } catch(e) { data.formula = f; }
+                        else data.formula = f;
+                    }
+                }
             } else if (cat === 'scenarios') {
                 data = collectScenarioFormData();
             } else {
@@ -1054,6 +1253,10 @@ def _get_config_manager_html() -> str:
             }
             if (currentCategory === 'param' && !data.belongto) {
                 alert('请选择归属');
+                return;
+            }
+            if (currentCategory === 'param' && data.param_space === 'state' && data.state_type === 'direct' && !data.tagid) {
+                alert('请选择参数协议并选择 tagid');
                 return;
             }
             if (currentCategory === 'scenarios') {

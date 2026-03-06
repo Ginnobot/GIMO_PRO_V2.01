@@ -27,9 +27,18 @@ async def lifespan(app: FastAPI):
         from app.core.database import db_manager
         if db_manager._engine:
             from app.modules.realtime_collection.models import RealtimeCollectionRecord  # noqa: F401
+            from app.modules.param_protocol.models import ParamProtocol, ParamModel  # noqa: F401
+            from app.modules.config_manager.models import TopologyConfig  # noqa: F401
             await db_manager.create_tables()
     except Exception as e:
         logger.warning(f"创建数据表失败: {e}，实时采集将使用内存模式")
+
+    # 拓扑配置：优先从数据库加载
+    try:
+        from app.modules.config_manager.service import config_manager_service
+        await config_manager_service.load_from_db()
+    except Exception as e:
+        logger.warning(f"拓扑配置从数据库加载失败: {e}，已使用文件配置")
 
     # 尝试MQTT自动连接
     try:
@@ -102,6 +111,7 @@ def register_routers(app: FastAPI):
     from app.modules.performance_inference.api import router as performance_inference_router
     from app.modules.config_manager.api import router as config_manager_router
     from app.modules.strategy_log.api import router as strategy_log_router
+    from app.modules.param_protocol.api import router as param_protocol_router
 
     app.include_router(data_collection_router, prefix="/api/v1")
     app.include_router(data_preprocess_router, prefix="/api/v1")
@@ -120,6 +130,7 @@ def register_routers(app: FastAPI):
     app.include_router(performance_inference_router, prefix="/api/v1")
     app.include_router(config_manager_router, prefix="/api/v1")
     app.include_router(strategy_log_router, prefix="/api/v1")
+    app.include_router(param_protocol_router, prefix="/api/v1")
 
 
 def register_exception_handlers(app: FastAPI):

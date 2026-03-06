@@ -4,7 +4,7 @@
 
 from typing import Optional
 from fastapi import APIRouter, HTTPException
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, Response
 
 from app.modules.strategy_log.service import strategy_log_service
 from app.common.schemas import BaseResponse
@@ -37,7 +37,11 @@ COLUMN_NAMES = {
 @router.get("/", response_class=HTMLResponse)
 async def strategy_log_page():
     """控制策略日志Web界面"""
-    return get_strategy_log_html()
+    return Response(
+        content=get_strategy_log_html(),
+        media_type="text/html; charset=utf-8",
+        headers={"Cache-Control": "no-store, no-cache, must-revalidate, max-age=0"},
+    )
 
 
 @router.post("/connect")
@@ -57,7 +61,11 @@ async def connect_mqtt(
     )
     if success:
         return BaseResponse.success(strategy_log_service.statistics, "MQTT连接成功")
-    raise HTTPException(status_code=500, detail="MQTT连接失败")
+    err = strategy_log_service.statistics.get("last_connect_error", "")
+    raise HTTPException(
+        status_code=500,
+        detail=err or "MQTT连接失败，请检查 Broker 地址、端口及网络可达性",
+    )
 
 
 @router.post("/disconnect")
@@ -206,6 +214,22 @@ def get_strategy_log_html() -> str:
         .pagination button:disabled { opacity: 0.5; cursor: not-allowed; }
         .pagination .current { background: #0d47a1; color: white; border-color: #0d47a1; }
         .system-control-cell { max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .tree-list { list-style: none; padding-left: 0; }
+        .tree-node { margin: 4px 0; }
+        .tree-node-header { display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: #f8f9fa; border-radius: 6px; cursor: pointer; font-size: 13px; }
+        .tree-node-header:hover { background: #e9ecef; }
+        .tree-node-header .expand-icon { width: 18px; text-align: center; font-size: 12px; color: #666; }
+        .tree-node-header .node-key { font-weight: 600; color: #0d47a1; min-width: 140px; }
+        .tree-node-header .node-value { color: #333; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .tree-node-children { padding-left: 24px; margin-top: 4px; border-left: 2px solid #e0e0e0; }
+        .tree-record { margin-bottom: 16px; border: 1px solid #e0e0e0; border-radius: 8px; overflow: hidden; }
+        .tree-record-header { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px; background: linear-gradient(135deg, #e3f2fd, #bbdefb); font-weight: 600; }
+        .btn-view-raw { padding: 4px 12px; font-size: 12px; background: #0d47a1; color: white; border: none; border-radius: 4px; cursor: pointer; }
+        .btn-view-raw:hover { background: #1565c0; }
+        .modal-raw { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 1000; align-items: center; justify-content: center; padding: 20px; }
+        .modal-raw.show { display: flex; }
+        .modal-raw-content { background: white; border-radius: 8px; padding: 20px; max-width: 90%; max-height: 85vh; overflow: auto; }
+        .modal-raw pre { font-size: 12px; white-space: pre-wrap; word-break: break-all; max-height: 70vh; overflow: auto; }
     </style>
 </head>
 <body>
@@ -230,7 +254,7 @@ def get_strategy_log_html() -> str:
                     <label>订阅主题</label>
                     <input type="text" id="topic" value="test/innobot/results" placeholder="订阅主题">
                 </div>
-                <button class="btn btn-primary" id="connectBtn" type="button">连接</button>
+                <button class="btn btn-primary" id="connectBtn" type="button" onclick="toggleConnection()" style="cursor:pointer;">连接</button>
                 <button class="btn btn-secondary" type="button" onclick="saveRecords()">保存记录</button>
                 <button class="btn btn-danger" type="button" onclick="clearRecords()">清空记录</button>
             </div>
@@ -270,6 +294,10 @@ def get_strategy_log_html() -> str:
                         <div class="stat-value" id="lastMessageTime">--</div>
                         <div class="stat-label">最后消息</div>
                     </div>
+                    <div class="stat-item">
+                        <div class="stat-value" id="duplicatesSkipped">0</div>
+                        <div class="stat-label">去重跳过</div>
+                    </div>
                 </div>
             </div>
 
@@ -300,235 +328,14 @@ def get_strategy_log_html() -> str:
         </div>
     </div>
 
-    <script>
-        let isConnected = false;
-        let refreshInterval = null;
-        let currentPage = 1;
-        const pageSize = 50;
-        let totalRecords = 0;
-        let lastRecordCount = 0;
-        const API_BASE = '/api/v1/strategy-log';
+    <div class="modal-raw" id="modalRaw">
+        <div class="modal-raw-content">
+            <h3 style="margin-bottom:12px;">原数据 JSON</h3>
+            <pre id="modalRawContent"></pre>
+            <button class="btn btn-secondary" style="margin-top:12px;" id="modalCloseBtn">关闭</button>
+        </div>
+    </div>
 
-        async function toggleConnection() {
-            const btn = document.getElementById('connectBtn');
-            if (isConnected) {
-                await fetch(API_BASE + '/disconnect', { method: 'POST' });
-                isConnected = false;
-                updateConnectionUI();
-                stopAutoRefresh();
-            } else {
-                btn.disabled = true;
-                btn.textContent = '连接中...';
-                const host = document.getElementById('brokerHost').value;
-                const port = document.getElementById('brokerPort').value;
-                const topic = document.getElementById('topic').value;
-                try {
-                    const response = await fetch(API_BASE + '/connect?broker_host=' + host + '&broker_port=' + port + '&topic=' + encodeURIComponent(topic), { method: 'POST' });
-                    const result = await response.json();
-                    if (result.code === 0) {
-                        isConnected = true;
-                        startAutoRefresh();
-                    } else {
-                        alert('连接失败: ' + (result.message || '未知错误'));
-                    }
-                } catch (error) {
-                    alert('连接失败: ' + error.message);
-                }
-                btn.disabled = false;
-            }
-            updateConnectionUI();
-        }
-
-        document.getElementById('connectBtn').addEventListener('click', toggleConnection);
-
-        function updateConnectionUI() {
-            const btn = document.getElementById('connectBtn');
-            const dot = document.getElementById('statusDot');
-            const text = document.getElementById('statusText');
-            btn.disabled = false;
-            if (isConnected) {
-                btn.textContent = '断开';
-                btn.className = 'btn btn-danger';
-                dot.className = 'status-dot connected';
-                text.textContent = '已连接';
-            } else {
-                btn.textContent = '连接';
-                btn.className = 'btn btn-primary';
-                dot.className = 'status-dot disconnected';
-                text.textContent = '未连接';
-            }
-        }
-
-        async function fetchStatus() {
-            try {
-                const response = await fetch(API_BASE + '/status');
-                const result = await response.json();
-                if (result.code === 0) {
-                    const stats = result.data;
-                    isConnected = stats.is_connected;
-                    updateConnectionUI();
-                    if (isConnected && document.getElementById('autoRefresh').checked) {
-                        startAutoRefresh();
-                    }
-                    document.getElementById('messageCount').textContent = stats.messages_received || 0;
-                    document.getElementById('bytesReceived').textContent = formatBytes(stats.bytes_received || 0);
-                    document.getElementById('recordCount').textContent = stats.record_count || 0;
-                    document.getElementById('totalRecords').textContent = stats.total_records_ever || stats.record_count || 0;
-                    if (stats.last_message_time) {
-                        const time = new Date(stats.last_message_time);
-                        document.getElementById('lastMessageTime').textContent = time.toLocaleTimeString('zh-CN');
-                    }
-                    if (stats.record_count > lastRecordCount) fetchRecords();
-                    lastRecordCount = stats.record_count;
-                }
-            } catch (e) { console.error('获取状态失败:', e); }
-        }
-
-        let columnNameMap = {};
-
-        async function fetchRecords() {
-            try {
-                const offset = (currentPage - 1) * pageSize;
-                const response = await fetch(API_BASE + '/records?limit=' + pageSize + '&offset=' + offset);
-                const result = await response.json();
-                if (result.code === 0) {
-                    columnNameMap = result.data.column_names || {};
-                    renderTable(result.data.records, result.data.columns);
-                    totalRecords = result.data.total;
-                    updatePagination();
-                }
-            } catch (e) { console.error('获取记录失败:', e); }
-        }
-
-        function formatCellValue(value) {
-            if (value === undefined || value === null) return '';
-            if (typeof value === 'object') return JSON.stringify(value);
-            return String(value);
-        }
-
-        function renderTable(records, columns) {
-            const container = document.getElementById('tableContainer');
-            document.getElementById('showingCount').textContent = records.length;
-            if (!records || records.length === 0) {
-                container.innerHTML = '<div class="empty-state"><svg viewBox="0 0 24 24" fill="#0d47a1"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2z"/></svg><h3>等待数据...</h3><p>连接MQTT后，parameter_only 数据将在此显示</p></div>';
-                return;
-            }
-            let html = '<table><thead><tr>';
-            for (const col of columns) {
-                const displayName = columnNameMap[col] || col;
-                html += '<th title="' + col + '">' + displayName + '</th>';
-            }
-            html += '</tr></thead><tbody>';
-            for (const record of records) {
-                html += '<tr>';
-                for (const col of columns) {
-                    const val = formatCellValue(record[col]);
-                    const cellClass = col === 'system_control' ? ' system-control-cell' : '';
-                    html += '<td class="' + cellClass + '" title="' + val.replace(/"/g, '&quot;') + '">' + val.replace(/</g, '&lt;').substring(0, 100) + (val.length > 100 ? '...' : '') + '</td>';
-                }
-                html += '</tr>';
-            }
-            html += '</tbody></table>';
-            container.innerHTML = html;
-        }
-
-        function updatePagination() {
-            const totalPages = Math.max(1, Math.ceil(totalRecords / pageSize));
-            const pagination = document.getElementById('pagination');
-            if (totalPages > 1) {
-                pagination.style.display = 'flex';
-                document.getElementById('pageInfo').textContent = currentPage + ' / ' + totalPages;
-                document.getElementById('prevBtn').disabled = currentPage <= 1;
-                document.getElementById('nextBtn').disabled = currentPage >= totalPages;
-            } else {
-                pagination.style.display = 'none';
-            }
-        }
-
-        function changePage(delta) {
-            const totalPages = Math.max(1, Math.ceil(totalRecords / pageSize));
-            const newPage = currentPage + delta;
-            if (newPage >= 1 && newPage <= totalPages) {
-                currentPage = newPage;
-                fetchRecords();
-            }
-        }
-
-        async function clearRecords() {
-            const rc = document.getElementById('recordCount').textContent;
-            if (confirm('确定要清空所有 ' + rc + ' 条策略日志记录吗？')) {
-                try {
-                    await fetch(API_BASE + '/records', { method: 'DELETE' });
-                    lastRecordCount = 0;
-                    currentPage = 1;
-                    document.getElementById('persistInfo').textContent = '';
-                    fetchRecords();
-                    fetchStatus();
-                    alert('已清空所有记录');
-                } catch (e) { alert('清空失败: ' + e.message); }
-            }
-        }
-
-        async function saveRecords() {
-            try {
-                const response = await fetch(API_BASE + '/save', { method: 'POST' });
-                const result = await response.json();
-                if (result.code === 0) alert('已保存 ' + (result.data.record_count || 0) + ' 条记录到文件');
-                else alert('保存失败: ' + result.message);
-            } catch (e) { alert('保存失败: ' + e.message); }
-        }
-
-        function formatBytes(bytes) {
-            if (!bytes) return '0';
-            if (bytes < 1024) return bytes + 'B';
-            if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + 'KB';
-            return (bytes / (1024 * 1024)).toFixed(1) + 'MB';
-        }
-
-        function startAutoRefresh() {
-            if (refreshInterval) clearInterval(refreshInterval);
-            if (document.getElementById('autoRefresh').checked) {
-                refreshInterval = setInterval(fetchStatus, 2000);
-            }
-        }
-
-        function stopAutoRefresh() {
-            if (refreshInterval) { clearInterval(refreshInterval); refreshInterval = null; }
-        }
-
-        document.getElementById('autoRefresh').addEventListener('change', function() {
-            if (this.checked && isConnected) startAutoRefresh();
-            else stopAutoRefresh();
-        });
-
-        async function loadAutoConnectStatus() {
-            try {
-                const response = await fetch(API_BASE + '/auto-connect');
-                const result = await response.json();
-                if (result.code === 0) {
-                    const enabled = result.data.auto_connect;
-                    document.getElementById('autoConnectCheckbox').checked = enabled;
-                    document.getElementById('autoConnectStatus').textContent = enabled ? '(已启用)' : '';
-                }
-            } catch (e) { console.error('加载自动连接设置失败:', e); }
-        }
-
-        document.getElementById('autoConnectCheckbox').addEventListener('change', async function() {
-            const enabled = this.checked;
-            try {
-                const response = await fetch(API_BASE + '/auto-connect?enabled=' + enabled, { method: 'POST' });
-                const result = await response.json();
-                if (result.code === 0) document.getElementById('autoConnectStatus').textContent = enabled ? '(已启用)' : '';
-                else { this.checked = !enabled; alert('设置失败: ' + result.message); }
-            } catch (e) { this.checked = !enabled; alert('设置失败: ' + e.message); }
-        });
-
-        fetchStatus().then(function() {
-            const rc = parseInt(document.getElementById('recordCount').textContent) || 0;
-            if (rc > 0 && !isConnected) document.getElementById('persistInfo').textContent = '(已加载 ' + rc + ' 条历史记录)';
-        });
-        loadAutoConnectStatus();
-        fetchRecords();
-    </script>
+    <script src="/static/strategy-log.js"></script>
 </body>
 </html>'''
