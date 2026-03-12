@@ -96,6 +96,7 @@ class ParamProtocolService:
                         out.append({
                             "id": r.id,
                             "name": r.name,
+                            "solution": r.name,
                             "description": r.description or "",
                             "param_count": param_count,
                             "created_at": r.created_at.isoformat() if r.created_at else None,
@@ -112,6 +113,7 @@ class ParamProtocolService:
             {
                 "id": p.get("id", 0),
                 "name": p.get("name", ""),
+                "solution": p.get("name", ""),
                 "description": p.get("description", ""),
                 "param_count": len(p.get("paramModels", [])),
                 "created_at": p.get("created_at"),
@@ -119,6 +121,44 @@ class ParamProtocolService:
             }
             for p in protocols
         ]
+
+    async def get_protocol_id_by_tagid(self, tagid: str) -> Optional[int]:
+        """根据 tagid 查找所属的协议 id"""
+        r = await self.get_param_model_by_tagid(tagid)
+        return r.get("protocol_id") if r else None
+
+    async def get_param_model_by_tagid(self, tagid: str) -> Optional[Dict[str, Any]]:
+        """根据 tagid 查找 paramModel 及协议 id，用于自动带出 protocol_id、归属等"""
+        if not (tagid or "").strip():
+            return None
+        tagid = tagid.strip()
+        protocols = await self.list_protocols()
+        for p in protocols:
+            pid = p.get("id")
+            if pid is None:
+                continue
+            detail = await self.get_protocol(pid)
+            if detail and detail.get("paramModels"):
+                for pm in detail["paramModels"]:
+                    if (pm.get("tagid") or "").strip() == tagid:
+                        return {"protocol_id": pid, "parentid": pm.get("parentid") or ""}
+        return None
+
+    async def get_tagid_to_name_map(self) -> Dict[str, str]:
+        """获取 tagid -> name 映射，供配置管理等展示用。仅从数据库/存储中读取，JSON 为上传格式"""
+        mapping: Dict[str, str] = {}
+        protocols = await self.list_protocols()
+        for p in protocols:
+            pid = p.get("id")
+            if pid is None:
+                continue
+            detail = await self.get_protocol(pid)
+            if detail and detail.get("paramModels"):
+                for pm in detail["paramModels"]:
+                    tid = (pm.get("tagid") or "").strip()
+                    if tid and tid not in mapping:
+                        mapping[tid] = (pm.get("name") or "").strip() or tid
+        return mapping
 
     async def get_protocol(self, protocol_id: int) -> Optional[Dict[str, Any]]:
         """获取单个协议详情（含参数列表）"""

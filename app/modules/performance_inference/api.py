@@ -81,7 +81,7 @@ async def run_from_upload(files: List[UploadFile] = File(...)):
 @router.post("/run-from-realtime")
 async def run_from_realtime():
     """从实时采集运行完整推理流程"""
-    records = realtime_collection_service.get_all_records()
+    records = await realtime_collection_service.get_all_records()
     if not records:
         raise HTTPException(status_code=400, detail="暂无实时采集数据")
     

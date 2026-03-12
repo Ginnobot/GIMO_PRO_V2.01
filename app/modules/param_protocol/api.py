@@ -18,6 +18,20 @@ async def param_protocol_page():
     return _get_param_protocol_html()
 
 
+@router.get("/protocol-by-tagid")
+async def get_protocol_by_tagid(tagid: str = ""):
+    """根据 tagid 查找所属协议 id 及 parentid，用于编辑时自动带出参数协议、归属"""
+    info = await param_protocol_service.get_param_model_by_tagid(tagid)
+    return BaseResponse.success(info or {"protocol_id": None, "parentid": ""})
+
+
+@router.get("/tagid-names")
+async def get_tagid_names():
+    """获取 tagid -> 协议名称 映射，无协议时从 parammodel.json 回退"""
+    mapping = await param_protocol_service.get_tagid_to_name_map()
+    return BaseResponse.success(mapping)
+
+
 @router.get("/protocols")
 async def list_protocols():
     """获取所有参数协议列表"""

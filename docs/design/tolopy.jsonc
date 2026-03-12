@@ -317,8 +317,10 @@
         {"id":"Sys_M_CHW_TempDiff1","name":"中温支路#1冷冻水温差","belongto":"Sys_M_branch1","tagid":"branch_L_D_TEMP"},
         {"id":"Sys_M_CHW_TempDiff2","name":"中温支路#2冷冻水温差","belongto":"Sys_M_branch2","tagid":"branch_L_D_TEMP"},
         {"id":"Sys_CW_TempDiff","name":"冷却水温差","belongto":"Sys_CW","tagid":"CoolingWater_System_S_CW_D_TEMP"},
-        {"id":"Sys_CW_AT","name":"冷却水逼近度","belongto":"Sys_CW","tagid":"CoolingWater_System_S_CW_AT"}
-    
+        {"id":"Sys_CW_AT","name":"冷却水逼近度","belongto":"Sys_CW","tagid":"CoolingWater_System_S_CW_AT"},
+        //冷冻水系统主管路流量（用于COP推理流量特征）
+        {"id":"Sys_L_CH_ML_Flow","name":"低温冷冻水主管路流量","belongto":"Sys_L_CH","tagid":"ChilledWater_System_S_ML_FLOAT"},
+        {"id":"Sys_M_CH_ML_Flow","name":"中温冷冻水主管路流量","belongto":"Sys_M_CH","tagid":"ChilledWater_System_S_ML_FLOAT"}
     ],
     //设备归属系统关系动态拓扑库
     "scenarios":[               

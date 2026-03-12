@@ -2,11 +2,12 @@
 能源数据分析平台 - FastAPI主入口
 """
 
+import base64
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 import os
 
 from app.core.config import settings
@@ -39,6 +40,22 @@ async def lifespan(app: FastAPI):
         await config_manager_service.load_from_db()
     except Exception as e:
         logger.warning(f"拓扑配置从数据库加载失败: {e}，已使用文件配置")
+
+    # 参数协议：无协议时从 parammodel.json 导入（JSON 仅作上传格式，逻辑以数据库为准）
+    try:
+        from app.core.database import db_manager
+        from pathlib import Path
+        if db_manager._engine:
+            from app.modules.param_protocol.service import param_protocol_service
+            protocols = await param_protocol_service.list_protocols()
+            if not protocols:
+                parammodel_path = Path(__file__).parent.parent / "docs" / "design" / "parammodel.json"
+                if parammodel_path.exists():
+                    content = parammodel_path.read_text(encoding="utf-8")
+                    pid = await param_protocol_service.import_from_json(content)
+                    logger.info(f"已从 parammodel.json 导入参数协议到数据库，id={pid}")
+    except Exception as e:
+        logger.warning(f"参数协议自动导入失败: {e}")
 
     # 尝试MQTT自动连接
     try:
@@ -85,7 +102,21 @@ def create_app() -> FastAPI:
     static_dir = os.path.join(os.path.dirname(__file__), "static")
     if os.path.exists(static_dir):
         app.mount("/static", StaticFiles(directory=static_dir), name="static")
-    
+
+    @app.get("/favicon.ico", include_in_schema=False)
+    async def favicon():
+        """返回网站图标，消除 404"""
+        # 16x16 蓝色方块 PNG（能源平台风格）
+        favicon_b64 = (
+            "iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAA"
+            "GElEQVR42mP8/5+BgYGDYQCMjIwMDP//MzAwAADZ0QEpflL5"
+            "GwAAAABJRU5ErkJggg=="
+        )
+        return Response(
+            content=base64.b64decode(favicon_b64),
+            media_type="image/png",
+        )
+
     register_routers(app)
     register_exception_handlers(app)
     
@@ -109,6 +140,7 @@ def register_routers(app: FastAPI):
     from app.modules.efficiency_diagnosis.api import router as efficiency_diagnosis_router
     from app.modules.realtime_collection.api import router as realtime_collection_router
     from app.modules.performance_inference.api import router as performance_inference_router
+    from app.modules.chiller_cop_inference.api import router as chiller_cop_inference_router
     from app.modules.config_manager.api import router as config_manager_router
     from app.modules.strategy_log.api import router as strategy_log_router
     from app.modules.param_protocol.api import router as param_protocol_router
@@ -128,6 +160,7 @@ def register_routers(app: FastAPI):
     app.include_router(efficiency_diagnosis_router, prefix="/api/v1")
     app.include_router(realtime_collection_router, prefix="/api/v1")
     app.include_router(performance_inference_router, prefix="/api/v1")
+    app.include_router(chiller_cop_inference_router, prefix="/api/v1")
     app.include_router(config_manager_router, prefix="/api/v1")
     app.include_router(strategy_log_router, prefix="/api/v1")
     app.include_router(param_protocol_router, prefix="/api/v1")

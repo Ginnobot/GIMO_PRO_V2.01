@@ -18,6 +18,7 @@ from app.core.database import db_manager
 logger = get_logger(__name__)
 
 CONFIG_KEYS = ["systems", "line", "devices", "param", "scenarios"]
+SITE_FIELDS = ["site_id", "name", "version", "updatetime"]
 CONFIG_KEY_MAIN = "main"
 
 
@@ -145,6 +146,9 @@ class ConfigManagerService:
 
     def get_list(self, category: str) -> List[Dict[str, Any]]:
         """获取某类对象的列表（含索引和启用状态）"""
+        if category == "site":
+            data = {k: self._config.get(k, "") for k in SITE_FIELDS}
+            return [{"index": 0, "enabled": True, "data": data}]
         if category not in CONFIG_KEYS:
             return []
         items = self._config.get(category, [])
@@ -160,6 +164,9 @@ class ConfigManagerService:
 
     def get_item(self, category: str, index: int) -> Optional[Dict[str, Any]]:
         """获取单个对象"""
+        if category == "site" and index == 0:
+            data = {k: self._config.get(k, "") for k in SITE_FIELDS}
+            return {"index": 0, "enabled": True, "data": data}
         items = self._config.get(category, [])
         if 0 <= index < len(items):
             d = self._ensure_enabled(items[index])
@@ -178,6 +185,12 @@ class ConfigManagerService:
 
     async def update_item(self, category: str, index: int, data: Dict[str, Any], enabled: Optional[bool] = None) -> bool:
         """更新对象"""
+        if category == "site" and index == 0:
+            for k in SITE_FIELDS:
+                if k in data:
+                    self._config[k] = data[k]
+            await self._persist()
+            return True
         items = self._config.get(category, [])
         if 0 <= index < len(items):
             d = dict(data)
